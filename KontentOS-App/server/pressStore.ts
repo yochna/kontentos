@@ -7,6 +7,7 @@ import { pressSteps, type PressBundle, type PressJob, type PressStep } from '../
 export interface PressProgress {
   steps?: Pick<PressStep, 'id' | 'state' | 'detail'>[];
   bundle?: Partial<PressBundle>;
+  renderVideoId?: string;
 }
 
 const bundleDefaults = {
@@ -78,6 +79,7 @@ async function bindModel(): Promise<Model<any> | null> {
       steps: [stepSchema],
       plan: Object,
       bundle: Object,
+      renderVideoId: String,
       error: String,
     },
     { versionKey: false, strict: false }
@@ -282,6 +284,7 @@ export async function patchJob(
               ],
             },
           } : {}),
+          ...(changes.renderVideoId ? { renderVideoId: changes.renderVideoId } : {}),
         },
       },
       {
@@ -333,6 +336,7 @@ export async function patchJob(
         ...changes.bundle,
       };
     }
+    if (changes.renderVideoId) job.renderVideoId = changes.renderVideoId;
     const reel = job.steps.find((step) => step.id === 'reel');
     job.status = pressStatus(job.steps);
     job.error = reel?.state === 'failed' ? reel.detail : '';

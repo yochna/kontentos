@@ -1,5 +1,6 @@
 import type { Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
+import crypto from 'node:crypto';
 import express from 'express';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -68,9 +69,11 @@ async function jsonOf(res: Response): Promise<any> {
 }
 
 async function makeVideo(title = 'Take one') {
+  const id = `vid_${crypto.randomUUID()}`;
   const res = await call('POST', '/api/videos', {
+    id,
     title,
-    file_url: '/uploads/never-uploaded.mp4',
+    file_url: `/uploads/${id}.mp4`,
     duration: 12,
     status: 'ready',
   });
@@ -96,7 +99,7 @@ describe('publishing ledger', () => {
     const body = await jsonOf(res);
     const row = body.data.find((v: any) => v.id === video.id);
     expect(row).toBeTruthy();
-    // /uploads/never-uploaded.mp4 is not on this machine, so the record must announce that.
+    // The matching local filename is not on this machine, so the record must announce that.
     expect(row.media_available).toBe(false);
   });
 

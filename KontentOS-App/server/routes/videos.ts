@@ -1,6 +1,7 @@
 import express from 'express';
 import * as db from '../db.js';
 import * as mediaStore from '../mediaStore.js';
+import { clipIdForFile } from '../mediaAccess.js';
 import { safeMessage } from '../errorText.js';
 
 const router = express.Router();
@@ -50,12 +51,20 @@ router.post('/', async (req, res) => {
     const asText = (value: unknown, limit: number, fallback = '') =>
       typeof value === 'string' && value.length <= limit ? value.trim() : fallback;
     const asNumber = (value: unknown) => (typeof value === 'number' && Number.isFinite(value) ? value : 0);
+    const requestedId = asText(body.id, 200);
+    const fileUrl = asText(body.file_url, 2000);
+    if (fileUrl.startsWith('/uploads/')) {
+      const fileName = mediaStore.clipFileName(fileUrl);
+      if (!requestedId || !fileName || clipIdForFile(fileName) !== requestedId) {
+        return res.status(400).json({ error: 'A local clip URL must use the id of the vault row that owns it.' });
+      }
+    }
     const video = await db.createVideo({
-      id: asText(body.id, 200) || undefined,
+      id: requestedId || undefined,
       user_id: req.userId,
       title: asText(body.title, 200, 'Untitled recording'),
       description: asText(body.description, 4000),
-      file_url: asText(body.file_url, 2000),
+      file_url: fileUrl,
       thumbnail_url: asText(body.thumbnail_url, 2000),
       duration: asNumber(body.duration),
       file_size: asNumber(body.file_size),

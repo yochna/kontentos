@@ -1,5 +1,6 @@
 import type { Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
+import crypto from 'node:crypto';
 import express from 'express';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -7,6 +8,7 @@ import path from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { attachSession, createAuthRouter, requireUser, SESSION_COOKIE } from './auth.js';
 import * as db from './db.js';
+import * as mediaStore from './mediaStore.js';
 import { srtTimestamp } from '../src/lib/captionFiles.js';
 import pressRouter from './routes/press.js';
 
@@ -18,6 +20,7 @@ process.env.KONTENTOS_DATA_DIR = dataDir;
 // The real router, the real auth gate and the real JSON store — but never the whole server.ts.
 let server: Server;
 let base = '';
+const createdFiles = new Set<string>();
 
 const PASSWORD = 'a-creator-sized-passphrase';
 const SENTENCES = [
@@ -64,6 +67,11 @@ beforeAll(async () => {
   fs.mkdirSync(dataDir, { recursive: true });
   // An unreachable engine is the honest default here: the press has to say so instead of inventing a deck.
   process.env.GEMINI_API_KEY = '';
+  process.env.MEDIA_ENDPOINT = '';
+  process.env.MEDIA_BUCKET = '';
+  process.env.MEDIA_ACCESS_KEY_ID = '';
+  process.env.MEDIA_SECRET_ACCESS_KEY = '';
+  mediaStore.resetMediaClient();
 
   server = buildApp().listen(0, '127.0.0.1');
   await new Promise((resolve) => server.once('listening', resolve));
@@ -72,6 +80,7 @@ beforeAll(async () => {
 
 afterAll(() => {
   server.close();
+  for (const file of createdFiles) fs.rmSync(file, { force: true });
 });
 
 function cookieFrom(res: Response): string | null {
@@ -133,10 +142,12 @@ async function seedClip(
   } = {},
   cues: ReturnType<typeof timedCues> | null = timedCues()
 ) {
+  const id = `vid_${crypto.randomUUID()}`;
   const video = await db.createVideo({
+    id,
     user_id: userId,
     title: 'Studio take',
-    file_url: '/uploads/take_test.mp4',
+    file_url: `/uploads/${id}.mp4`,
     file_size: 12 * 1024 * 1024,
     duration: 60,
     aspect_ratio: '16:9',
@@ -170,7 +181,7 @@ describe('press endpoints', () => {
     const res = await call('POST', '/api/press', { videoId: 'vid_missing', style: 'banger' }, cookie);
     expect(res.status).toBe(422);
     const body = await json(res);
-    expect(body.error).toContain('hook, explainer, story');
+    expect(body.error).toContain('hook, montage, explainer, story, documentary, product');
     expect(await dataOf(await call('GET', '/api/press', undefined, cookie))).toHaveLength(0);
   });
 
@@ -226,17 +237,19 @@ describe('press endpoints', () => {
     expect(job.plan.span).toEqual({ start: 0, end: 30 });
     expect(job.plan.duration).toBe(30);
     expect(job.plan.shortened).toBe(false);
+    expect(job.plan.look).toBe('bold');
+    expect(job.plan.edit).toBe('punch');
     expect(job.plan.source).toMatchObject({
       videoId: video.id,
-      fileUrl: '/uploads/take_test.mp4',
+      fileUrl: `/uploads/${video.id}.mp4`,
       fileSize: 12 * 1024 * 1024,
       duration: 60,
       aspectRatio: '16:9',
     });
-    // The reel is the one thing this process cannot do: it is the tab's job, and the job says so.
+    // The job is ready for the client to prepare an edit and hand it to the native renderer.
     expect(job.steps.find((step: any) => step.id === 'reel')).toMatchObject({
       state: 'waiting',
-      detail: 'Waiting for this tab to encode 0:30',
+      detail: 'Waiting for the reel encoder…',
     });
 
     const written = await readUntilWritten(cookie, job.id);
@@ -341,15 +354,21 @@ describe('press endpoints', () => {
     const { cookie, userId } = await signup('press-reel@test.example');
     const source = await seedClip(userId, { title: 'Full take', duration: 60 });
     const sourceCaptions = await db.getSubtitles(source.id, userId);
+    const clipId = `vid_${crypto.randomUUID()}`;
     const clip = await db.createVideo({
+      id: clipId,
       user_id: userId,
       title: 'kontentos_press.mp4',
-      file_url: '/uploads/pressed_reel.mp4',
+      file_url: `/uploads/${clipId}.mp4`,
       file_size: 5 * 1024 * 1024,
       duration: 12,
       aspect_ratio: '9:16',
       status: 'ready',
     });
+    const clipPath = path.join(process.cwd(), 'uploads', `${clipId}.mp4`);
+    fs.mkdirSync(path.dirname(clipPath), { recursive: true });
+    fs.writeFileSync(clipPath, Buffer.alloc(1, 1));
+    createdFiles.add(clipPath);
 
     const job = await dataOf(await call('POST', '/api/press', { videoId: source.id, style: 'hook' }, cookie));
     // Settled before the writing has answered: whichever of the two writers goes second, neither may
@@ -367,7 +386,7 @@ describe('press endpoints', () => {
     // The reel step reports the vault's numbers, not the plan's: a 12s file is 12s.
     expect(final.bundle.duration).toBe(12);
     expect(final.bundle.bytes).toBe(5 * 1024 * 1024);
-    expect(final.bundle.fileUrl).toBe('/uploads/pressed_reel.mp4');
+    expect(final.bundle.fileUrl).toBe(`/uploads/${clip.id}.mp4`);
     expect(final.bundle.clipVideoId).toBe(clip.id);
     expect(final.steps.find((step: any) => step.id === 'reel').detail).toBe('0:12 · 5 MB · 9:16');
 
@@ -448,6 +467,16 @@ describe('press endpoints', () => {
       expect(await db.getVideo(clip.id, userId)).toEqual(before);
       expect(await db.getSubtitles(clip.id, userId)).toEqual(captions);
     }
+
+    const other = await seedClip(userId, { title: 'Another take' });
+    const mismatched = await seedClip(userId, { title: 'Mismatched reel', duration: 12 }, null);
+    await db.updateVideoStatus(mismatched.id, undefined, { file_url: `/uploads/${other.id}.mp4` }, userId);
+    const mismatchedBefore = await db.getVideo(mismatched.id, userId);
+    const mismatch = await call('POST', `/api/press/${job.id}/reel`, { clipVideoId: mismatched.id }, cookie);
+    expect(mismatch.status).toBe(422);
+    expect((await json(mismatch)).error).toMatch(/does not own its local file/i);
+    expect(await db.getVideo(mismatched.id, userId)).toEqual(mismatchedBefore);
+    expect(await db.getSubtitles(mismatched.id, userId)).toBeNull();
 
     expect(await db.getSubtitles(source.id, userId)).toEqual(sourceCaptions);
     expect(await dataOf(await call('GET', `/api/press/${job.id}`, undefined, cookie))).toEqual(written);

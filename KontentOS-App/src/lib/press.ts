@@ -11,7 +11,25 @@
  * which moment is cut, `slides` sizes the deck, and `tone` is the register the copy is written in.
  */
 
-export type PressStyleId = 'hook' | 'story' | 'explainer';
+import type { VisualLook } from './timeline';
+
+export type PressStyleId = 'hook' | 'montage' | 'explainer' | 'story' | 'documentary' | 'product';
+export type PressEditId = 'punch' | 'montage' | 'explain' | 'story' | 'documentary' | 'product';
+export type PressCaptionId = 'block' | 'sticker' | 'clean' | 'outline' | 'minimal';
+export type PressTransitionId = 'cut' | 'dip' | 'flash';
+export type PressFramingId = 'punch' | 'alternate' | 'cinematic' | 'wide' | 'detail';
+
+export interface PressEditRecipe {
+  id: PressEditId;
+  minShotSeconds: number;
+  maxShotSeconds: number;
+  framing: PressFramingId;
+  captions: PressCaptionId;
+  transition: PressTransitionId;
+  intro: 'hook' | 'title' | 'none';
+  outro: 'brand' | 'title' | 'fade';
+  motion: number;
+}
 
 export interface PressStyle {
   id: PressStyleId;
@@ -27,6 +45,9 @@ export interface PressStyle {
   slides: number;
   /** The register handed to the copy engine — the same wording the style presets use. */
   tone: string;
+  /** Grade shared with the editor preview and the FFmpeg exporter. */
+  look: VisualLook;
+  edit: PressEditRecipe;
 }
 
 export const PRESS_STYLES: PressStyle[] = [
@@ -34,31 +55,73 @@ export const PRESS_STYLES: PressStyle[] = [
     id: 'hook',
     label: 'Tight hook',
     icon: 'bolt',
-    note: 'The shortest complete thought in the take, in and out before the scroll moves.',
+    note: 'Speech-timed punch cuts, hard cuts and oversized caption blocks.',
     minSeconds: 18,
     maxSeconds: 34,
     slides: 4,
     tone: 'Editorial / direct',
+    look: 'bold',
+    edit: { id: 'punch', minShotSeconds: 1.4, maxShotSeconds: 2.6, framing: 'punch', captions: 'block', transition: 'cut', intro: 'hook', outro: 'brand', motion: 0.055 },
+  },
+  {
+    id: 'montage',
+    label: 'Montage',
+    icon: 'movie',
+    note: 'Fast detected-shot cuts, alternating punch-ins, flash accents and a repeated hook.',
+    minSeconds: 14,
+    maxSeconds: 26,
+    slides: 4,
+    tone: 'Energetic / visual',
+    look: 'viral',
+    edit: { id: 'montage', minShotSeconds: 0.9, maxShotSeconds: 2, framing: 'punch', captions: 'sticker', transition: 'flash', intro: 'hook', outro: 'brand', motion: 0.12 },
   },
   {
     id: 'explainer',
     label: 'Explainer',
     icon: 'list_alt',
-    note: 'One idea stepped out, so the same words carry the reel and the cards.',
+    note: 'Phrase-timed framing changes, clean jump cuts and quiet, readable captions.',
     minSeconds: 30,
     maxSeconds: 52,
     slides: 6,
     tone: 'Helpful & Clear',
+    look: 'clean',
+    edit: { id: 'explain', minShotSeconds: 2.4, maxShotSeconds: 4.2, framing: 'alternate', captions: 'clean', transition: 'cut', intro: 'none', outro: 'title', motion: 0.035 },
   },
   {
     id: 'story',
     label: 'Story arc',
     icon: 'auto_stories',
-    note: 'Claim, proof, turn — a longer span with room for the story to land.',
+    note: 'Longer shots, slow pushes, dip-to-black scene changes and cinematic type.',
     minSeconds: 45,
     maxSeconds: 70,
     slides: 5,
     tone: 'Cinematic & Premium',
+    look: 'cinematic',
+    edit: { id: 'story', minShotSeconds: 3.8, maxShotSeconds: 6.5, framing: 'cinematic', captions: 'outline', transition: 'dip', intro: 'title', outro: 'brand', motion: 0.075 },
+  },
+  {
+    id: 'documentary',
+    label: 'Documentary',
+    icon: 'videocam',
+    note: 'Long observational shots, subtle pans, minimal captions and a restrained grade.',
+    minSeconds: 28,
+    maxSeconds: 48,
+    slides: 5,
+    tone: 'Grounded / observational',
+    look: 'original',
+    edit: { id: 'documentary', minShotSeconds: 4, maxShotSeconds: 8, framing: 'wide', captions: 'minimal', transition: 'cut', intro: 'none', outro: 'title', motion: 0.025 },
+  },
+  {
+    id: 'product',
+    label: 'Product demo',
+    icon: 'touch_app',
+    note: 'Detail crops, phrase-timed punch-ins, clean captions and a branded close.',
+    minSeconds: 20,
+    maxSeconds: 40,
+    slides: 6,
+    tone: 'Clear / demonstrative',
+    look: 'warm',
+    edit: { id: 'product', minShotSeconds: 1.8, maxShotSeconds: 3.6, framing: 'detail', captions: 'clean', transition: 'cut', intro: 'hook', outro: 'brand', motion: 0.065 },
   },
 ];
 
@@ -124,15 +187,14 @@ export interface PressBundle {
 }
 
 /**
- * What the press decided to cut, handed to the tab that has to encode it.
+ * What the press decided to cut, handed to the reel encoder.
  *
- * The reel is rendered in the browser rather than on the server, so the job has to carry the source
- * the browser will read and the span it will read from. Everything here came off the creator's own
- * record — a browser cut that guesses a file size or a shape gets it from the vault, not from us.
+ * The tab scans the source and prepares the edit; the server renders it, with a browser fallback.
+ * Everything here came off the creator's own record rather than a guessed file size or shape.
  */
 export interface PressPlan {
   span: { start: number; end: number };
-  /** Seconds the browser has to encode: the span, shortened to the film that actually exists. */
+  /** Seconds to encode: the span, shortened to the film that actually exists. */
   duration: number;
   /** The shape the reel is encoded into. */
   targetAspect: '9:16';
@@ -145,6 +207,9 @@ export interface PressPlan {
   };
   /** Set when the span had to be shortened because the recording runs out before the style does. */
   shortened: boolean;
+  /** Persisted edit direction; older presses predate these optional fields. */
+  look?: VisualLook;
+  edit?: PressEditId;
 }
 
 export interface PressJob {
@@ -159,8 +224,25 @@ export interface PressJob {
   steps: PressStep[];
   plan: PressPlan;
   bundle: PressBundle | null;
+  renderVideoId?: string;
   /** The reason the press stopped, when `status` is 'failed'. */
   error: string;
+}
+
+export function pressOutputIds(jobs: readonly PressJob[]): Set<string> {
+  return new Set(
+    jobs.map((job) => job.bundle?.clipVideoId).filter((id): id is string => Boolean(id))
+  );
+}
+
+export function preferredPressSource<T extends { id: string }>(
+  sources: readonly T[],
+  generatedOutputs: ReadonlySet<string>,
+  preferredId = ''
+): T | undefined {
+  return sources.find((source) => source.id === preferredId)
+    ?? sources.find((source) => !generatedOutputs.has(source.id))
+    ?? sources[0];
 }
 
 /** The steps every press runs, in the order the station shows them. */

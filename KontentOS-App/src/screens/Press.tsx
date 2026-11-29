@@ -13,14 +13,17 @@ import { api } from '@/lib/api';
 import { useStore } from '@/lib/store';
 import { navigate, useNavPayload } from '@/lib/nav';
 import { fmtBytes, selectCut, useSelectedCutId } from '@/lib/bench';
-import { copyVoice } from '@/lib/brandKit';
+import { copyVoice, readBrandKit } from '@/lib/brandKit';
 import { copyModel, copyModelLabel } from '@/lib/prefs';
-import { checkCut, cutSpan, type CutProgress, type CutRequest } from '@/lib/browserCut';
+import { checkCut, type CutProgress, type CutRequest } from '@/lib/browserCut';
+import { prepareMagicReel, renderPreparedMagicReel } from '@/lib/magicEdit';
 import {
   PRESS_STYLES,
   deckByline,
   plainHighlights,
+  pressOutputIds,
   pressStyle,
+  preferredPressSource,
   pressTimecode,
   type PressBundle,
   type PressJob,
@@ -38,16 +41,17 @@ import { Switch } from '@/components/ui/switch';
  * Every part of it already existed behind its own screen: Intake takes the footage, the transcript
  * gives it words, the Studio finds a short, the Card station draws a deck. Walking those screens in
  * order is work, not a demo. Here the creator picks a clip and a style and clicks once; the server
- * chooses the span and writes everything it can reach, and this tab encodes the reel itself — the
- * one step a shared free-tier core does worse than the creator's own laptop.
+ * chooses the span and writes everything it can reach, this tab directs the real edit, and the
+ * server encodes it. The browser exporter remains a fallback when native rendering cannot start.
  *
- * So the screen owns a five-step sequence with a network call and an ffmpeg run in the middle of it,
- * and every step says what it actually did. Nothing here claims a file that is not in the vault.
+ * So the screen owns one sequence with a frame scan and an encode in the middle of it, and every
+ * step says what it actually did. Nothing here claims a file that is not in the vault.
  */
 
 /** The writing is two engine calls deep; a press that stopped answering has to be re-read, not awaited forever. */
 const POLL_MS = 1_200;
-const MAX_POLLS = 120;
+const MAX_POLLS = 600;
+const SERVER_WAIT_MS = 11 * 60_000;
 
 const STEP_ICONS: Record<PressStep['id'], string> = {
   reel: 'movie',
@@ -56,9 +60,42 @@ const STEP_ICONS: Record<PressStep['id'], string> = {
   copy: 'edit_note',
 };
 
-/** The reel step is this tab's own work, so polling it would wait on the creator instead of the server. */
+/** A running reel belongs to the server; a waiting reel still needs this tab to direct and start it. */
 function isWriting(job: PressJob): boolean {
-  return job.steps.some((step) => step.id !== 'reel' && (step.state === 'running' || step.state === 'waiting'));
+  return job.steps.some((step) =>
+    step.id === 'reel' ? step.state === 'running' : step.state === 'running' || step.state === 'waiting'
+  );
+}
+
+function waitForServerReel(
+  id: string,
+  signal: AbortSignal,
+  onRead: (job: PressJob) => void
+): Promise<PressJob> {
+  const deadline = Date.now() + SERVER_WAIT_MS;
+  return (async () => {
+    while (Date.now() < deadline) {
+      signal.throwIfAborted();
+      const fresh = await api.getPress(id, signal);
+      if (!fresh) throw new Error('This press could not be read while the server was rendering.');
+      onRead(fresh);
+      const reel = fresh.steps.find((step) => step.id === 'reel');
+      if (reel?.state === 'done' || reel?.state === 'failed') return fresh;
+      await new Promise<void>((resolve, reject) => {
+        const timer = window.setTimeout(() => {
+          signal.removeEventListener('abort', abort);
+          resolve();
+        }, POLL_MS);
+        const abort = () => {
+          window.clearTimeout(timer);
+          signal.removeEventListener('abort', abort);
+          reject(new DOMException('The render wait was cancelled.', 'AbortError'));
+        };
+        signal.addEventListener('abort', abort, { once: true });
+      });
+    }
+    throw new Error('The server render has not answered within eleven minutes. Reopen this press to check it.');
+  })();
 }
 
 const fileBase = (title: string) =>
@@ -144,7 +181,7 @@ async function copyField(text: string, label: string) {
 }
 
 export default function Press() {
-  const { videos, uploadVideo, transcripts, saveScript } = useStore();
+  const { videos, uploadVideo, transcripts, saveScript, refresh } = useStore();
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [scriptText, setScriptText] = useState('');
   const [savingScript, setSavingScript] = useState(false);
@@ -154,8 +191,11 @@ export default function Press() {
   const [videoId, setVideoId] = useState('');
   const [styleId, setStyleId] = useState<string>('hook');
   const [job, setJob] = useState<PressJob | null>(null);
+  const [presses, setPresses] = useState<PressJob[]>([]);
+  const [pressesLoaded, setPressesLoaded] = useState(false);
   const [intakePct, setIntakePct] = useState<number | null>(null);
   const [pressing, setPressing] = useState(false);
+  const [renderMode, setRenderMode] = useState<'server' | 'browser' | null>(null);
   // On by default: most people watch a short with the sound off. A ref carries it into the encoder,
   // which is memoized and must not be rebuilt every time the switch moves.
   const [burnCaptions, setBurnCaptions] = useState(true);
@@ -181,6 +221,18 @@ export default function Press() {
   const sources = useMemo(() => videos.filter((v) => v.status === 'ready' && v.media_available !== false), [videos]);
   const video = sources.find((v) => v.id === videoId) ?? null;
   const style = pressStyle(styleId) ?? PRESS_STYLES[0];
+  // Press history is the provenance record for generated vault clips; Video rows predate it.
+  const generatedOutputIds = useMemo(() => pressOutputIds(job ? [job, ...presses] : presses), [job, presses]);
+  const generatedSourceJob = video
+    ? [job, ...presses].find((pressed): pressed is PressJob => pressed?.bundle?.clipVideoId === video.id) ?? null
+    : null;
+
+  useEffect(() => {
+    if (!job) return;
+    setPresses((current) => current.some((pressed) => pressed.id === job.id && pressed.updatedAt === job.updatedAt)
+      ? current
+      : [job, ...current.filter((pressed) => pressed.id !== job.id)]);
+  }, [job]);
 
   const navPayload = useNavPayload<{ videoId?: string }>('press');
   useEffect(() => {
@@ -192,21 +244,32 @@ export default function Press() {
   // the creator just made in this station.
   const litCutId = useSelectedCutId();
   const followed = useRef<string | null>(null);
+  const railReady = useRef(false);
   const [sampling, setSampling] = useState(false);
   // Once a press exists the take and style fold into one line so the results are on screen, not
   // below two tall setup cards. "Change" opens them again.
   const [changeSetup, setChangeSetup] = useState(false);
+  const setupInteracted = useRef(false);
   // The take a sample just created: once its transcript is ready, the press runs by itself.
   const autoPress = useRef<string | null>(null);
   useEffect(() => {
+    if (!pressesLoaded) return;
+    if (!railReady.current) {
+      railReady.current = true;
+      followed.current = litCutId;
+      return;
+    }
     if (!litCutId || litCutId === followed.current) return;
     followed.current = litCutId;
     if (sources.some((v) => v.id === litCutId)) setVideoId(litCutId);
-  }, [litCutId, sources]);
+  }, [litCutId, pressesLoaded, sources]);
 
   useEffect(() => {
-    if (!videoId && sources.length > 0) setVideoId(sources[0].id);
-  }, [sources, videoId]);
+    if (!pressesLoaded || sources.length === 0) return;
+    if (sources.some((source) => source.id === videoId)) return;
+    const preferred = preferredPressSource(sources, generatedOutputIds, job?.sourceVideoId);
+    if (preferred) setVideoId(preferred.id);
+  }, [generatedOutputIds, job?.sourceVideoId, pressesLoaded, sources, videoId]);
 
   const stopPolling = useCallback(() => {
     readVersion.current += 1;
@@ -244,20 +307,29 @@ export default function Press() {
     pollRef.current = window.setTimeout(read, POLL_MS);
   }, [stopPolling]);
 
-  // Coming back to the station re-attaches to the last press. The reel step cannot be finished by a
-  // poll — that encode lives in a tab that is gone — so it is offered again instead.
+  // Coming back re-attaches to the last press, including a reel the server is still rendering.
   useEffect(() => {
     mountedRef.current = true;
     const version = readVersion.current;
     void (async () => {
       try {
-        const presses = await api.getPresses();
-        if (version !== readVersion.current || presses.length === 0) return;
-        const newest = presses[0];
+        const history = await api.getPresses();
+        if (version !== readVersion.current) return;
+        setPresses(history);
+        setPressesLoaded(true);
+        if (history.length === 0 || setupInteracted.current) return;
+        const newest = history[0];
         setJob(newest);
+        if (pressStyle(newest.styleId)) setStyleId(newest.styleId);
+        followed.current = newest.sourceVideoId;
+        selectCut(newest.sourceVideoId);
+        setVideoId(newest.sourceVideoId);
         if (isWriting(newest)) poll(newest.id);
       } catch {
-        if (version === readVersion.current) setNote({ kind: 'bad', text: 'Previous presses could not be loaded.' });
+        if (version === readVersion.current) {
+          setPressesLoaded(true);
+          setNote({ kind: 'bad', text: 'Previous presses could not be loaded.' });
+        }
       }
     })();
     return () => {
@@ -267,23 +339,138 @@ export default function Press() {
     };
   }, [poll, stopPolling]);
 
-  /**
-   * Encode the span the server picked, upload it, then tell the press. Watching for the writing
-   * steps only starts after that settle: a poll answered late would overwrite the reel the settle
-   * just filed.
-   */
+  /** Prepare one real edit, prefer the server encoder, and keep the browser path as a fallback. */
   const encodeReel = useCallback(
     async (pressed: PressJob) => {
-      // The captions, the cards and the post copy are written on the server while this tab encodes
-      // the reel, and take a few seconds. Reading the press from the start puts each of them on the
-      // screen the moment it is done, instead of after the (much longer) encode.
-      poll(pressed.id);
+      stopPolling();
       setPressing(true);
+      setRenderMode(null);
       const controller = new AbortController();
       abortRef.current = controller;
+      let serverRenderStarted = false;
+
+      const restoreSource = () => {
+        followed.current = pressed.sourceVideoId;
+        selectCut(pressed.sourceVideoId);
+        setVideoId(pressed.sourceVideoId);
+      };
+      const finishNative = async (final: PressJob, shotCount: number, detectedShotCount: number, burnWords: boolean) => {
+        if (controller.signal.aborted) return;
+        setEncode(null);
+        setJob(final);
+        if (final.steps.find((step) => step.id === 'reel')?.state !== 'done') {
+          notify.bad(final.error || 'The server could not encode this reel.');
+          return;
+        }
+        try {
+          await refresh();
+        } catch {
+          notify.info('The reel is ready, but the vault list could not refresh. Reopen the Vault to see it.');
+        }
+        restoreSource();
+        setBurnedIn(
+          `${shotCount} directed shots · ${detectedShotCount} detected source ${detectedShotCount === 1 ? 'shot' : 'shots'}` +
+          ` · rendered on the server${burnWords ? ' · captions and styled titles burned in' : ''}`
+        );
+        notify.ok(`The reel is in your vault — ${fmtBytes(final.bundle?.bytes || 0)}${burnWords ? ', captions burned in' : ''}.`);
+      };
+
       try {
-        const request = cutRequestFor(pressed);
-        const blocked = await checkCut(request);
+        // Cues drive the edit even when their burn-in is off: phrase boundaries are real cut points.
+        let cues: ReturnType<typeof spanCues> = [];
+        let burnNote: string | null = null;
+        try {
+          const track = await api.getSubtitles(pressed.sourceVideoId, controller.signal);
+          cues = track ? spanCues(track.segments, pressed.plan.span.start, pressed.plan.span.end) : [];
+          if (cues.length === 0) burnNote = 'This span has no speech to burn in, so the reel has no captions in its frames.';
+          else if (!canBurn(cues)) {
+            burnNote =
+              'Captions were not burned in: this transcript uses a script the burn-in font cannot draw yet. The .srt and .vtt carry the words.';
+          }
+        } catch {
+          if (controller.signal.aborted) return;
+          burnNote = 'The transcript could not be read, so the captions were not burned in.';
+        }
+        const recipe = pressStyle(pressed.styleId);
+        if (!recipe) throw new Error('This press uses an edit style that is no longer available.');
+        const burnWords = burnRef.current && !generatedOutputIds.has(pressed.sourceVideoId) && cues.length > 0 && canBurn(cues);
+        setBurnedIn(null);
+        const prepared = await prepareMagicReel({
+          plan: pressed.plan,
+          style: recipe,
+          cues,
+          burnCaptions: burnWords,
+          brand: readBrandKit(),
+          title: pressed.sourceTitle,
+          signal: controller.signal,
+          onProgress: setEncode,
+        });
+        controller.signal.throwIfAborted();
+        if (prepared.analysisNote) {
+          setNote((current) => current
+            ? { ...current, text: `${current.text} ${prepared.analysisNote}` }
+            : { kind: 'info', text: prepared.analysisNote! });
+        }
+
+        let native: Awaited<ReturnType<typeof api.renderPress>> | null = null;
+        setRenderMode('server');
+        setEncode({ stage: 'preparing', fraction: 0.05, message: 'Handing the directed edit to the server…' });
+        try {
+          native = await api.renderPress(pressed.id, {
+            project: prepared.project,
+            detectedBoundaries: prepared.analysis.boundaries,
+          });
+        } catch (err) {
+          if (controller.signal.aborted) return;
+          const status = (err as Error & { status?: number }).status;
+          let fresh: PressJob | null = null;
+          try {
+            fresh = await api.getPress(pressed.id, controller.signal);
+          } catch {
+            if (status === undefined) {
+              serverRenderStarted = true;
+              throw new Error('The server render could not be confirmed. Reopen this press before trying another encode.');
+            }
+          }
+          const reelState = fresh?.steps.find((step) => step.id === 'reel')?.state;
+          if (status === undefined && reelState !== 'failed') {
+            serverRenderStarted = true;
+            throw new Error('The server render could not be confirmed. Reopen this press before trying another encode.');
+          }
+          if (fresh && (reelState === 'running' || reelState === 'done')) {
+            serverRenderStarted = true;
+            setJob(fresh);
+            const final = reelState === 'running'
+              ? await waitForServerReel(pressed.id, controller.signal, (next) => {
+                  setJob(next);
+                  const detail = next.steps.find((step) => step.id === 'reel')?.detail || 'Rendering on the server…';
+                  const percent = detail.match(/(\d{1,3})%/);
+                  setEncode({ stage: 'encoding', fraction: percent ? Number(percent[1]) / 100 : null, message: detail });
+                })
+              : fresh;
+            await finishNative(final, prepared.shotCount, prepared.detectedShotCount, burnWords);
+            return;
+          }
+          const message = err instanceof Error ? err.message : 'The server encoder is unavailable.';
+          setNote({ kind: 'info', text: `${message} Rendering in this tab instead.` });
+        }
+
+        if (native) {
+          serverRenderStarted = true;
+          setJob(native.job);
+          const final = await waitForServerReel(pressed.id, controller.signal, (next) => {
+            setJob(next);
+            const detail = next.steps.find((step) => step.id === 'reel')?.detail || 'Rendering on the server…';
+            const percent = detail.match(/(\d{1,3})%/);
+            setEncode({ stage: 'encoding', fraction: percent ? Number(percent[1]) / 100 : null, message: detail });
+          });
+          await finishNative(final, native.shotCount, native.detectedShotCount, burnWords);
+          return;
+        }
+
+        setRenderMode('browser');
+        poll(pressed.id);
+        const blocked = await checkCut(cutRequestFor(pressed));
         if (controller.signal.aborted) return;
         if (blocked) {
           setNote({ kind: 'bad', text: blocked.message });
@@ -291,33 +478,18 @@ export default function Press() {
           notify.bad(blocked.message);
           return;
         }
-        // The words to draw are the span's own cues: the same ones the .srt and .vtt are written from.
-        // Anything that stops them being drawn is said to the creator, never silently skipped.
-        let burnNote: string | null = null;
-        if (burnRef.current) {
-          try {
-            const track = await api.getSubtitles(pressed.sourceVideoId, controller.signal);
-            const cues = track ? spanCues(track.segments, pressed.plan.span.start, pressed.plan.span.end) : [];
-            if (cues.length === 0) burnNote = 'This span has no speech to burn in, so the reel has no captions in its frames.';
-            else if (!canBurn(cues)) {
-              burnNote =
-                'Captions were not burned in: this transcript uses a script the burn-in font cannot draw yet. The .srt and .vtt carry the words.';
-            } else request.captions = cues;
-          } catch {
-            if (controller.signal.aborted) return;
-            burnNote = 'The transcript could not be read, so the captions were not burned in.';
-          }
-        }
-        setBurnedIn(null);
-        setEncode({ stage: 'preparing', fraction: null, message: 'Loading the cut bench…' });
-        const { blob, captionsBurned } = await cutSpan(request, setEncode, controller.signal);
+        const { blob, captionsBurned, shotCount, detectedShotCount } = await renderPreparedMagicReel(prepared, {
+          signal: controller.signal,
+          onProgress: setEncode,
+        });
         controller.signal.throwIfAborted();
         setEncode(null);
         setReelPct(0);
-        if (captionsBurned) setBurnedIn('Captions are burned into this video.');
+        if (captionsBurned) setBurnedIn('Captions and styled titles are burned into this video.');
         else if (burnNote) notify.info(burnNote);
-        // The reel's caption track is the span's own cues, which the settle writes. Re-transcribing
-        // the file would spend a second engine call to produce a track that then overwrites it.
+        setBurnedIn((current) =>
+          `${shotCount} directed shots · ${detectedShotCount} detected source ${detectedShotCount === 1 ? 'shot' : 'shots'}${current ? ` · ${current}` : ''}`
+        );
         const clip = await uploadVideo(
           new File([blob], 'kontentos_press.mp4', { type: 'video/mp4' }),
           setReelPct,
@@ -331,29 +503,34 @@ export default function Press() {
           notify.bad(message);
           return;
         }
-        // Once uploaded, file the reel even if navigation unmounted this station.
         const settled = await api.settlePressReel(pressed.id, { clipVideoId: clip.id });
         if (controller.signal.aborted) return;
         setReelPct(null);
         setJob(settled);
         if (settled.steps.find((step) => step.id === 'reel')?.state === 'done') {
+          restoreSource();
           notify.ok(`The reel is in your vault — ${fmtBytes(clip.file_size)}${captionsBurned ? ', captions burned in' : ''}.`);
         } else {
           notify.bad(settled.error || 'The reel could not be filed against this press.');
         }
       } catch (err) {
         if (controller.signal.aborted) return;
-        const message = err instanceof Error ? err.message : 'The browser could not encode this reel.';
-        setNote({ kind: 'bad', text: message });
+        const message = err instanceof Error ? err.message : 'The reel could not be encoded.';
+        setNote({ kind: 'bad', text: serverRenderStarted
+          ? `${message} The server may still be finishing; reopen this press to read its result.`
+          : message });
         notify.bad(message);
-        try {
-          setJob(await api.settlePressReel(pressed.id, { error: message }));
-        } catch {
-          // The press record still says the reel is waiting, which is what the retry button reads.
+        if (!serverRenderStarted) {
+          try {
+            setJob(await api.settlePressReel(pressed.id, { error: message }));
+          } catch {
+            // A waiting reel is still retryable when the failure itself could not be filed.
+          }
         }
       } finally {
         if (!controller.signal.aborted) {
           setPressing(false);
+          setRenderMode(null);
           setEncode(null);
           setReelPct(null);
           abortRef.current = null;
@@ -361,7 +538,7 @@ export default function Press() {
         }
       }
     },
-    [poll, stopPolling, uploadVideo]
+    [generatedOutputIds, poll, stopPolling, refresh, uploadVideo]
   );
 
   // Stacked layouts (phones, narrow windows) put the results a long scroll below the button, so a
@@ -376,7 +553,8 @@ export default function Press() {
   }, [reelLanded]);
 
   async function pressIt() {
-    if (!video || pressing) return;
+    if (!video || pressing || (generatedSourceJob && burnCaptions)) return;
+    setupInteracted.current = true;
     setChangeSetup(false);
     awaitingResults.current = true;
     stopPolling();
@@ -410,6 +588,7 @@ export default function Press() {
   async function handleIntake(e: ChangeEvent<HTMLInputElement>) {
     const file = e.target.files?.[0];
     if (!file || pressing) return;
+    setupInteracted.current = true;
     stopPolling();
     setNote(null);
     setIntakePct(10);
@@ -446,7 +625,7 @@ export default function Press() {
     !video ||
     job.sourceVideoId !== video.id ||
     job.styleId !== style.id;
-  const canPress = Boolean(video) && !pressing && intakePct === null && !savingScript && transcriptState === 'ready';
+  const canPress = Boolean(video) && !pressing && intakePct === null && !savingScript && transcriptState === 'ready' && !(generatedSourceJob && burnCaptions);
 
   useEffect(() => {
     if (!videoId || knownTranscript) return;
@@ -528,6 +707,7 @@ export default function Press() {
 
   async function trySample() {
     if (sampling || pressing || intakePct !== null) return;
+    setupInteracted.current = true;
     stopPolling();
     setNote(null);
     setSampling(true);
@@ -605,12 +785,24 @@ export default function Press() {
         eyebrow="In · Export"
         icon="print"
         title="One click out: the reel, the cards and the caption files"
-        description="Pick a take and a style. The press finds the span, cuts it vertical in this tab, and writes the copy, the deck and the .srt around it — the four screens you used to walk in order, answered by one button."
+        description="Pick a take and an edit style. The press finds the span, directs real shot changes, renders the reel and writes the copy, deck and caption files — one button instead of four screens."
         actions={
           <>
             {job && job.status === 'running' && (
               <StatusPill tone="tertiary" pulse>
-                {pressing ? 'Encoding in this tab…' : polling ? 'The engine is still writing…' : 'Reel waiting on this tab'}
+                {pressing
+                  ? renderMode === 'server'
+                    ? 'Rendering on the server…'
+                    : renderMode === 'browser'
+                      ? 'Encoding in this tab…'
+                      : 'Directing the reel…'
+                  : reelStep?.state === 'running'
+                    ? 'Rendering on the server…'
+                    : reelStep?.state === 'waiting'
+                      ? 'Reel ready to render'
+                      : polling
+                        ? 'The engine is still writing…'
+                        : 'Reel waiting to render'}
               </StatusPill>
             )}
             {job && job.status === 'complete' && (
@@ -663,16 +855,23 @@ export default function Press() {
                   />
                 ) : (
                   <>
-                    <Select value={videoId} onValueChange={setVideoId} disabled={pressing || savingScript || intakePct !== null}>
+                    <Select
+                      value={videoId}
+                      onValueChange={(next) => {
+                        setupInteracted.current = true;
+                        setVideoId(next);
+                      }}
+                      disabled={pressing || savingScript || intakePct !== null}
+                    >
                       <SelectTrigger aria-label="Take to press">
                         <span className="truncate">
-                          {video ? `${video.title} · ${pressTimecode(video.duration || 0)}` : 'Choose a take'}
+                          {video ? `${video.title}${generatedSourceJob ? ' · Edited reel' : ''} · ${pressTimecode(video.duration || 0)}` : 'Choose a take'}
                         </span>
                       </SelectTrigger>
                       <SelectContent>
                         {sources.map((v) => (
                           <SelectItem key={v.id} value={v.id}>
-                            {v.title} · {pressTimecode(v.duration || 0)}
+                            {v.title}{generatedOutputIds.has(v.id) ? ' · Edited reel' : ''} · {pressTimecode(v.duration || 0)}
                             {v.file_size ? ` · ${fmtBytes(v.file_size)}` : ''}
                           </SelectItem>
                         ))}
@@ -693,11 +892,16 @@ export default function Press() {
                       )}
                       {transcriptState === 'ready' && <span>Cues on file.</span>}
                       {video && video.file_size && video.file_size > 400 * 1024 * 1024 && (
-                        <span className="text-danger-ink">
-                          {fmtBytes(video.file_size)} is past what a browser cut can hold — trim it in the Editor instead.
+                        <span>
+                          {fmtBytes(video.file_size)} uses the server encoder; the browser fallback cannot hold a take this large.
                         </span>
                       )}
                     </div>
+                    {generatedSourceJob && (
+                      <p className="mt-3 rounded-btn border border-warning/30 bg-warning/10 px-3 py-2 text-[12px] leading-relaxed text-ink-muted">
+                        This is an edited reel from a previous Press. You can re-edit it, but turn off caption burn below so new text is not laid over text already in the frames.
+                      </p>
+                    )}
                     {transcriptState === 'none' && (
                       <div className="mt-3 space-y-2">
                         <label htmlFor="press-script" className="block text-[12px] text-ink-muted">
@@ -724,13 +928,17 @@ export default function Press() {
               <Card data-tour="press-style" className="p-5">
                 <StepLabel n={2} title="Pick the style" />
                 <p className="mb-3 text-[12.5px] text-ink-muted">
-                  Each style is a real setting, not a label: it bounds the span the press searches for, sizes the deck, and
-                  sets the register the copy is written in.
+                  Each style changes the edit itself: shot pace, detected scene cuts, reframing, transitions, caption treatment,
+                  grade and bookends — as well as the span, deck size and copy register.
                 </p>
                 <ToggleGroup
                   variant="none"
                   value={styleId}
-                  onValueChange={(next) => next && setStyleId(next)}
+                  onValueChange={(next) => {
+                    if (!next) return;
+                    setupInteracted.current = true;
+                    setStyleId(next);
+                  }}
                   aria-label="Press style"
                   disabled={pressing}
                   className="flex-col items-stretch gap-2"
@@ -765,7 +973,15 @@ export default function Press() {
                     {style.label} · {style.minSeconds}–{style.maxSeconds}s · {style.slides} cards
                   </p>
                 </div>
-                <Button size="sm" variant="secondary" disabled={pressing} onClick={() => setChangeSetup(true)}>
+                <Button
+                  size="sm"
+                  variant="secondary"
+                  disabled={pressing}
+                  onClick={() => {
+                    setupInteracted.current = true;
+                    setChangeSetup(true);
+                  }}
+                >
                   Change
                 </Button>
               </div>
@@ -786,12 +1002,19 @@ export default function Press() {
                 disabled={pressing}
               />
               <span className="min-w-0 text-[12.5px] text-ink">
-                <span className="font-semibold">Burn the captions into the reel</span>
+                <span className="font-semibold">Burn captions and styled titles into the reel</span>
                 <span className="block text-[11.5px] text-ink-muted">
-                  The words appear on the video itself. Works for Latin-script speech; the .srt and .vtt are always included.
+                  {generatedSourceJob
+                    ? 'This take is already an edited reel. Turn this off to re-edit without stacking another caption layer.'
+                    : 'Word highlights and title cards appear in the frames. Works for Latin-script speech; the .srt and .vtt are always included.'}
                 </span>
               </span>
             </label>
+            {generatedSourceJob && burnCaptions && (
+              <p className="mb-3 rounded-btn border border-warning/30 bg-warning/10 px-3 py-2 text-[12px] text-ink-muted">
+                Turn off caption burn to re-edit this reel.
+              </p>
+            )}
             <div className="flex flex-wrap items-center gap-3">
               <Button
                 icon={pressing ? 'progress_activity' : 'print'}
@@ -803,7 +1026,7 @@ export default function Press() {
               </Button>
               <span className="text-[12px] text-ink-muted">
                 {video
-                  ? `Cuts ${style.minSeconds}–${style.maxSeconds}s of “${video.title}” to 9:16, then ${style.slides} cards and two caption files.`
+                  ? `Directs ${style.minSeconds}–${style.maxSeconds}s of “${video.title}” into a 9:16 edit, then ${style.slides} cards and two caption files.`
                   : 'Choose a take first.'}
               </span>
             </div>
@@ -850,7 +1073,7 @@ export default function Press() {
                           <Progress
                             value={encode.fraction === null ? 0 : Math.round(encode.fraction * 100)}
                             live
-                            label="Browser encode"
+                            label={renderMode === 'server' ? 'Server encode' : renderMode === 'browser' ? 'Browser encode' : 'Directing the edit'}
                           />
                           <span className="mt-1 block text-[11px] text-ink-dim">{encode.message}</span>
                         </span>
@@ -875,7 +1098,7 @@ export default function Press() {
                               void encodeReel(job);
                             }}
                           >
-                            {step.state === 'failed' ? 'Try the encode again' : 'Cut the reel in this tab'}
+                            {step.state === 'failed' ? 'Try the encode again' : 'Render the reel'}
                           </Button>
                         )}
                     </span>
@@ -886,8 +1109,8 @@ export default function Press() {
 
             {job && (
               <p className="mt-4 border-t border-line pt-3 text-[12px] leading-relaxed text-ink-muted">
-                Cutting {Math.max(0, job.plan.span.end - job.plan.span.start).toFixed(1)}s of footage for {job.plan.targetAspect}
-                {pressStyle(job.styleId)?.label ? ` with the ${pressStyle(job.styleId)?.label} look` : ''}.
+                Directing {Math.max(0, job.plan.span.end - job.plan.span.start).toFixed(1)}s of footage for {job.plan.targetAspect}
+                {pressStyle(job.styleId)?.label ? ` with the ${pressStyle(job.styleId)?.label} edit` : ''}.
               </p>
             )}
           </Card>
@@ -947,7 +1170,7 @@ export default function Press() {
                 {fmtBytes(bundle.bytes)}
               </p>
               <p className="mt-1 text-[11px] text-ink-dim">
-                Cut in your own tab and filed in your vault. Span {pressTimecode(bundle.span.start)}–
+                Directed from your take and filed in your vault. Span {pressTimecode(bundle.span.start)}–
                 {pressTimecode(bundle.span.end)} of “{job.sourceTitle}”.
               </p>
               {burnedIn && <p className="mt-2 text-[11.5px] text-ink-muted">{burnedIn}</p>}
@@ -957,14 +1180,24 @@ export default function Press() {
             </Card>
           )}
 
-          {job && (!reelStep || reelStep.state === 'waiting') && (
+          {job && (!reelStep || reelStep.state === 'waiting' || reelStep.state === 'running') && (
             <Card className="p-4">
               <h3 className="mb-1.5 text-[13px] font-semibold text-ink">Reel</h3>
               {pressing ? (
                 <>
-                  <p className="text-[12.5px] font-semibold text-ink">Making your video. This usually takes a minute or two.</p>
+                  <p className="text-[12.5px] font-semibold text-ink">
+                    {renderMode === 'server'
+                      ? 'The server is encoding your directed edit.'
+                      : renderMode === 'browser'
+                        ? 'Rendering your directed edit in this tab.'
+                        : 'Scanning the take and directing real shot changes.'}
+                  </p>
                   <p className="mt-1 text-[12px] text-ink-muted">
-                    Keep this tab open and in front.{' '}
+                    {renderMode === 'browser'
+                      ? 'Keep this tab open and in front while the browser encoder finishes. '
+                      : renderMode === 'server'
+                        ? 'You can leave this tab; reopen the press to read the result when it lands. '
+                        : 'The edit stays on the take’s own timeline. '}
                     {bundle && (bundle.srt || deck)
                       ? 'The captions and carousel are already done below.'
                       : 'The captions and carousel are being written at the same time.'}
@@ -980,10 +1213,17 @@ export default function Press() {
                     </div>
                   )}
                 </>
+              ) : reelStep?.state === 'running' ? (
+                <>
+                  <p className="text-[12.5px] font-semibold text-ink">The server is still rendering this reel.</p>
+                  <p className="mt-1 text-[12px] text-ink-muted">
+                    You can leave this tab and come back. This press reattaches to the server’s progress and result.
+                  </p>
+                </>
               ) : (
                 <p className="text-[12px] text-ink-muted">
-                  The reel is the one piece this tab has to encode. Press the retry beside the step above — it works from
-                  the span the server already picked.
+                  The span and edit style are saved. Use “Render the reel” beside the step above; the server encodes it,
+                  with the browser used only if native rendering cannot start.
                 </p>
               )}
             </Card>

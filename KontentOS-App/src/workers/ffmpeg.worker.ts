@@ -9,6 +9,7 @@ import { compileTimelineToFiltergraph } from '../utils/ffmpegFilterCompiler';
 import { generateSyntheticSfxWav, generateSyntheticBgmWav } from '../utils/sfxBufferGenerator';
 import { explainFfmpegFailure } from '../lib/ffmpegFailureHint';
 import type { TimelineProject } from '../lib/timeline';
+import type { CaptionFontMetrics } from '../lib/captionFontMetrics';
 
 let ffmpeg: FFmpeg | null = null;
 let isInitializing = false;
@@ -406,6 +407,7 @@ interface TimelineExportRequest {
   height?: number;
   fps?: number;
   crf?: number;
+  captionFontMetrics?: CaptionFontMetrics | null;
 }
 
 /**
@@ -462,6 +464,7 @@ async function exportTimeline(id: string, req: TimelineExportRequest): Promise<v
       height: req.height,
       fps: req.fps,
       sourceHasAudio,
+      captionFontMetrics: req.captionFontMetrics,
     });
 
     if (compiled.hasCaptions) {
@@ -502,12 +505,12 @@ async function exportTimeline(id: string, req: TimelineExportRequest): Promise<v
       '-map', compiled.outputAudioLabel,
       '-t', compiled.totalDuration.toFixed(3),
       '-c:v', 'libx264',
-      '-preset', 'veryfast',
+      '-preset', 'ultrafast',
       '-threads', '1',
       '-pix_fmt', 'yuv420p',
       '-crf', String(req.crf ?? 20),
       '-c:a', 'aac',
-      '-b:a', '256k',
+      '-b:a', '128k',
       '-movflags', '+faststart',
       '-avoid_negative_ts', 'make_zero',
       '-y', outputFileName,
@@ -782,6 +785,7 @@ self.onmessage = async (event: MessageEvent) => {
         height: event.data.height,
         fps: event.data.fps,
         crf: event.data.crf,
+        captionFontMetrics: event.data.captionFontMetrics,
       });
       break;
 

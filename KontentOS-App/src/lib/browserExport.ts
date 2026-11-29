@@ -10,12 +10,13 @@ import type { TimelineProject } from './timeline';
 import { compileTimelineToFiltergraph } from '@/utils/ffmpegFilterCompiler';
 import { mergeStageProgress } from './progress';
 import { isAbortFailure, readBoundedResponse } from './sourcePreflight';
+import { loadCaptionFontMetrics } from './captionFontMetrics';
 
 /** A browser tab cannot honestly hold more than this much source for one render. */
 const MAX_SOURCE_BYTES = 400 * 1024 * 1024;
 const MAX_TOTAL_SOURCE_BYTES = 600 * 1024 * 1024;
-/** No answer for this long means the WASM engine is stalled, not merely slow. */
-const WORKER_GUARD_MS = 90_000;
+/** WASM filter chains can run synchronously for minutes without emitting a progress event. */
+const WORKER_GUARD_MS = 4 * 60_000;
 /** A hard ceiling so a stream of progress from a runaway job cannot hold the tab forever. */
 const EXPORT_HARD_LIMIT_MS = 10 * 60_000;
 const PROGRESS_ORDER: TimelineExportProgress['stage'][] = [
@@ -185,12 +186,19 @@ export async function exportTimeline(
 ): Promise<TimelineExportResult> {
   if (signal?.aborted) throw new TimelineExportError('The render was cancelled.');
 
+  const hasCaptions = req.project.tracks.some((track) =>
+    track.type === 'text' && !track.isMuted && track.clips.some((clip) => 'content' in clip && clip.content.trim())
+  );
+  const captionFontMetrics = hasCaptions ? await loadCaptionFontMetrics(signal) : null;
+  if (signal?.aborted) throw new TimelineExportError('The render was cancelled.');
+
   // Compile once here to learn which files must be fetched. The worker compiles again after it has
   // probed audio, because a silent source changes the graph. Both calls get identical geometry.
   const planned = compileTimelineToFiltergraph(req.project, {
     width: req.width,
     height: req.height,
     fps: req.fps,
+    captionFontMetrics,
   });
   const files = planned.requiredVideoFiles.map((file) => ({
     ...file,
@@ -359,6 +367,7 @@ export async function exportTimeline(
             height: req.height,
             fps: req.fps,
             crf: req.crf ?? 20,
+            captionFontMetrics,
           },
           sourceBuffers.map((source) => source.buffer)
         );

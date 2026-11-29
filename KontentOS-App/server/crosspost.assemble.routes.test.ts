@@ -1,5 +1,6 @@
 import type { Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
+import crypto from 'node:crypto';
 import express from 'express';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -79,9 +80,11 @@ async function jsonOf(res: Response): Promise<any> {
 }
 
 async function makeVideo(title = 'Assembled take', own = cookie) {
+  const id = `vid_${crypto.randomUUID()}`;
   const res = await call('POST', '/api/videos', {
+    id,
     title,
-    file_url: '/uploads/never-uploaded.mp4',
+    file_url: `/uploads/${id}.mp4`,
     duration: 12,
     status: 'ready',
   }, own);

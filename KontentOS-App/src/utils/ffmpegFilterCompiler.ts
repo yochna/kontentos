@@ -14,8 +14,11 @@ import type {
   SFXClip,
   TextClip,
   WordTimestamp,
+  ClipTransition,
+  KeyframeEasing,
 } from '@/lib/timeline';
 import { FFMPEG_LOOK_FILTERS } from '@/lib/visualLooks';
+import { captionTextWidth, type CaptionFontMetrics } from '@/lib/captionFontMetrics';
 
 export interface CaptionFile {
   /** Name inside the worker's virtual filesystem. */
@@ -49,6 +52,8 @@ export interface CompiledFiltergraph {
   totalDuration: number;
 }
 
+export type CaptionRenderFormat = 'drawtext' | 'ass';
+
 export interface FilterCompilerOptions {
   inputVideoFileName?: string;
   width?: number;
@@ -58,6 +63,9 @@ export interface FilterCompilerOptions {
   sourceHasAudio?: Record<string, boolean>;
   /** Keeps caption file names unique when a long project is compiled into chunks. */
   captionFilePrefix?: string;
+  /** Real font advances keep active-word overlays aligned with the centered base line. */
+  captionFontMetrics?: CaptionFontMetrics | null;
+  captionFormat?: CaptionRenderFormat;
 }
 
 const CAPTION_FONT = 'font.ttf';
@@ -106,19 +114,184 @@ interface CaptionOverlay {
   hasCaptions: boolean;
 }
 
-/**
- * Kinetic captions as drawtext nodes over text files.
- *
- * `drawtext` does not wrap and cannot colour one word of a line on its own, so each cue is wrapped
- * here, drawn once as a readable base line, then each timed word is drawn again in the active colour
- * for exactly its own window. The text lives in files rather than inside the graph: creator copy can
- * contain `%`, quotes and punctuation that would otherwise be reinterpreted as filter syntax.
- */
+interface PreparedCaptionCue {
+  cue: TextClip;
+  content: string;
+  words: WordTimestamp[];
+}
+
+function assTimestamp(value: number): string {
+  const total = Math.max(0, Math.round(value * 100));
+  const hours = Math.floor(total / 360_000);
+  const minutes = Math.floor((total % 360_000) / 6_000);
+  const seconds = Math.floor((total % 6_000) / 100);
+  const centiseconds = total % 100;
+  return `${hours}:${String(minutes).padStart(2, '0')}:${String(seconds).padStart(2, '0')}.${String(centiseconds).padStart(2, '0')}`;
+}
+
+function assColor(value: string | undefined, fallback: string): string {
+  const input = (value || fallback).trim();
+  const rgba = input.match(/^rgba?\(\s*(\d{1,3})\s*,\s*(\d{1,3})\s*,\s*(\d{1,3})\s*(?:,\s*([0-9.]+)\s*)?\)$/i);
+  let red = 255;
+  let green = 255;
+  let blue = 255;
+  let opacity = 1;
+  if (rgba) {
+    red = Math.min(255, Math.max(0, Number(rgba[1])));
+    green = Math.min(255, Math.max(0, Number(rgba[2])));
+    blue = Math.min(255, Math.max(0, Number(rgba[3])));
+    opacity = rgba[4] === undefined ? 1 : Math.min(1, Math.max(0, Number(rgba[4])));
+  } else {
+    const hex = input.replace(/^#/, '');
+    if (!/^[0-9a-fA-F]{6}([0-9a-fA-F]{2})?$/.test(hex)) return '&H00FFFFFF';
+    red = Number.parseInt(hex.slice(0, 2), 16);
+    green = Number.parseInt(hex.slice(2, 4), 16);
+    blue = Number.parseInt(hex.slice(4, 6), 16);
+    if (hex.length === 8) opacity = Number.parseInt(hex.slice(6, 8), 16) / 255;
+  }
+  const alpha = Math.round((1 - opacity) * 255);
+  const channel = (part: number) => Math.round(part).toString(16).padStart(2, '0');
+  return `&H${channel(alpha)}${channel(blue)}${channel(green)}${channel(red)}`;
+}
+
+function assText(value: string): string {
+  return value
+    .replace(/\r?\n/g, ' ')
+    .replace(/\\/g, '\\\\')
+    .replace(/\{/g, '｛')
+    .replace(/\}/g, '｝');
+}
+
+function buildAssCaptionOverlay(
+  cues: PreparedCaptionCue[],
+  width: number,
+  height: number,
+  prefix: string,
+  fontMetrics?: CaptionFontMetrics | null
+): CaptionOverlay {
+  const minDim = Math.min(width, height);
+  const fontScale = minDim / 1080;
+  const lineChars = Math.round(clamp(20 * (width / 1080), 12, 34));
+  const fontFamily = (fontMetrics?.family || 'Arial').replace(/,/g, ' ').slice(0, 100);
+  const styles: string[] = [];
+  const events: string[] = [];
+
+  cues.forEach(({ cue, content, words: cleanWords }, cueIndex) => {
+    const style = cue.style;
+    const fontSize = Math.round(clamp((style?.fontSize || 60) * fontScale, 26, 116));
+    const lineHeight = Math.round(fontSize * 1.18);
+    const primaryColor = normalizeHexColor(style?.colorHex, '0xFFFFFF');
+    const activeColor = normalizeHexColor(style?.activeWordColorHex, '0xFFE066');
+    const primary = assColor(style?.colorHex, '#FFFFFF');
+    const active = assColor(style?.activeWordColorHex, '#FFE066');
+    const border = assColor(style?.strokeColorHex, '#000000');
+    const borderWidth = Math.max(3, Math.round((style?.strokeWidth ?? 6) * fontScale));
+    const boxBorder = Math.round(fontSize * 0.28);
+    const cueStart = Math.max(0, cue.startOnTimeline);
+    const cueEnd = cueStart + Math.max(0.1, cue.duration);
+    const words: WordTimestamp[] = cleanWords.length
+      ? cleanWords
+      : content.split(/\s+/).filter(Boolean).map((word, index, all) => ({
+          word,
+          start: (index / all.length) * (cue.duration || 0.1),
+          end: ((index + 1) / all.length) * (cue.duration || 0.1),
+        }));
+    const lines = wrapWords(words.map((word) => word.word.trim()), lineChars);
+    if (lines.length === 0) return;
+
+    const position = style?.position || 'bottom';
+    const wide = width > height;
+    const padY = Math.round(fontSize * 0.24);
+    const blockHeight = lines.length * lineHeight + padY * 2;
+    const firstLineTop = Math.max(0, Math.round(
+      position === 'top'
+        ? height * (wide ? 0.1 : 0.16) + padY
+        : position === 'middle'
+          ? (height - blockHeight) / 2 + padY
+          : height * (wide ? 0.9 : 0.86) - blockHeight + padY
+    ));
+    const useBanner = style?.animation === 'bannerPill' || Boolean(style?.bannerPillColorHex);
+    const styleName = `Magic_${pad3(cueIndex)}`;
+    styles.push(`Style: ${[
+      styleName, fontFamily, fontSize, primary, primary,
+      useBanner ? assColor(style?.bannerPillColorHex, 'rgba(8,10,12,0.76)') : border,
+      '&H00000000', 0, 0, 0, 0, 100, 100, 0, 0, useBanner ? 3 : 1,
+      useBanner ? boxBorder : borderWidth, useBanner ? 0 : 2, 8, 40, 40, 40, 1,
+    ].join(',')}`);
+
+    let wordCursor = 0;
+    const placements = lines.map((line) => {
+      const count = line.split(/\s+/).filter(Boolean).length;
+      const placement = { line, startWord: wordCursor, endWord: wordCursor + count };
+      wordCursor += count;
+      return placement;
+    });
+    const canHighlight = cueIndex < MAX_HIGHLIGHT_CUES && cleanWords.length > 0 &&
+      style?.animation !== 'none' && primaryColor.toLowerCase() !== activeColor.toLowerCase();
+    const addEvent = (lineIndex: number, start: number, end: number, text: string) => {
+      const from = clamp(start, cueStart, cueEnd);
+      const to = clamp(end, cueStart, cueEnd);
+      if (to <= from) return;
+      const tags = `{\\an8\\pos(${Math.round(width / 2)},${firstLineTop + lineIndex * lineHeight})${style?.animation === 'fade' ? '\\fad(120,120)' : ''}}`;
+      events.push(`Dialogue: 0,${assTimestamp(from)},${assTimestamp(to)},${styleName},,0,0,0,,${tags}${text}`);
+    };
+
+    placements.forEach((placement, lineIndex) => {
+      const lineWords = words.slice(placement.startWord, placement.endWord);
+      if (!canHighlight) {
+        addEvent(lineIndex, cueStart, cueEnd, assText(placement.line));
+        return;
+      }
+      let cursor = cueStart;
+      lineWords.forEach((word, wordIndex) => {
+        const start = cueStart + Math.max(0, word.start);
+        const end = Math.min(cueEnd, cueStart + Math.max(word.end, word.start + 0.08));
+        if (end <= start) return;
+        if (start > cursor + 0.005) addEvent(lineIndex, cursor, start, assText(placement.line));
+        const text = lineWords.map((item, index) => index === wordIndex
+          ? `{\\c${active}}${assText(item.word)}{\\c${primary}}`
+          : assText(item.word)
+        ).join(' ');
+        addEvent(lineIndex, start, end, text);
+        cursor = Math.max(cursor, end);
+      });
+      if (cursor < cueEnd - 0.005) addEvent(lineIndex, cursor, cueEnd, assText(placement.line));
+    });
+  });
+
+  const name = `${prefix}captions.ass`;
+  const text = [
+    '[Script Info]',
+    'ScriptType: v4.00+',
+    `PlayResX: ${width}`,
+    `PlayResY: ${height}`,
+    'WrapStyle: 2',
+    'ScaledBorderAndShadow: yes',
+    '',
+    '[V4+ Styles]',
+    'Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding',
+    ...styles,
+    '',
+    '[Events]',
+    'Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text',
+    ...events,
+    '',
+  ].join('\r\n');
+  return {
+    filter: `subtitles=filename=${name}:fontsdir=.`,
+    files: [{ name, text }],
+    hasCaptions: events.length > 0,
+  };
+}
+
+/** Burn captions through drawtext, or one ASS pass when the native renderer requests it. */
 function buildCaptionOverlay(
   clips: TextClip[],
   width: number,
   height: number,
-  prefix: string
+  prefix: string,
+  fontMetrics?: CaptionFontMetrics | null,
+  captionFormat: CaptionRenderFormat = 'drawtext'
 ): CaptionOverlay {
   const cues = clips
     .filter((clip) => clip.content.trim())
@@ -147,6 +320,8 @@ function buildCaptionOverlay(
     }
   }
 
+  if (captionFormat === 'ass') return buildAssCaptionOverlay(preparedCues, width, height, prefix, fontMetrics);
+
   const minDim = Math.min(width, height);
   const fontScale = minDim / 1080;
   // Wrapping width belongs to the frame; size, colour, position and border belong to each cue.
@@ -167,7 +342,6 @@ function buildCaptionOverlay(
     const borderColor = normalizeHexColor(style?.strokeColorHex, '0x000000');
     const borderWidth = Math.max(2, Math.round((style?.strokeWidth ?? 6) * fontScale));
     const boxBorder = Math.round(fontSize * 0.28);
-    const charWidth = fontSize * 0.52;
 
     const cueStart = Math.max(0, cue.startOnTimeline);
     const cueEnd = cueStart + Math.max(0.1, cue.duration);
@@ -210,6 +384,9 @@ function buildCaptionOverlay(
     const bannerStyle = useBanner
       ? ['box=1', `boxcolor=${bannerBoxColor(style?.bannerPillColorHex)}`, `boxborderw=${boxBorder}`]
       : [];
+    const alphaStyle = style?.animation === 'fade'
+      ? [`alpha='min(min(max(0,(t-${seconds(cueStart)})/0.12),max(0,(${seconds(cueEnd)}-t)/0.12)),1)'`]
+      : [];
 
     let wordCursor = 0;
     const placements = lines.map((line) => {
@@ -232,17 +409,21 @@ function buildCaptionOverlay(
           `borderw=${borderWidth}`,
           `bordercolor=${borderColor}`,
           ...bannerStyle,
+          ...alphaStyle,
           'shadowcolor=black@0.9',
           'shadowx=3',
           'shadowy=3',
           'x=(w-text_w)/2',
           `y=${firstLineTop + lineIndex * lineHeight}`,
-          `enable='between(t,${seconds(cueStart)},${seconds(cueEnd)})'`,
+          `enable='gte(t,${seconds(cueStart)})*lt(t,${seconds(cueEnd)})'`,
         ].join(':')
       );
     });
 
-    if (cueIndex >= MAX_HIGHLIGHT_CUES) return;
+    if (
+      cueIndex >= MAX_HIGHLIGHT_CUES || style?.animation === 'none' || cleanWords.length === 0 ||
+      primaryColor.toLowerCase() === activeColor.toLowerCase()
+    ) return;
     words.forEach((word, wordIndex) => {
       const placement = placements.find(
         (item) => wordIndex >= item.startWord && wordIndex < item.endWord
@@ -250,9 +431,9 @@ function buildCaptionOverlay(
       if (!placement) return;
       const lineIndex = placements.indexOf(placement);
       const before = words.slice(placement.startWord, wordIndex).map((item) => item.word.trim());
-      const offsetChars = before.length ? before.join(' ').length + 1 : 0;
-      const estimatedLineWidth = placement.line.length * charWidth;
-      const x = Math.round((width - estimatedLineWidth) / 2 + offsetChars * charWidth);
+      const prefixWidth = before.length ? captionTextWidth(`${before.join(' ')} `, fontSize, fontMetrics) : 0;
+      const lineWidth = captionTextWidth(placement.line, fontSize, fontMetrics);
+      const x = Math.round((width - lineWidth) / 2 + prefixWidth);
       const start = cueStart + Math.max(0, word.start);
       const end = Math.min(cueEnd, cueStart + Math.max(word.end, word.start + 0.08));
       if (end <= start) return;
@@ -265,14 +446,16 @@ function buildCaptionOverlay(
           'expansion=none',
           `fontcolor=${activeColor}`,
           `fontsize=${fontSize}`,
-          `borderw=${Math.max(1, Math.round(borderWidth * 0.6))}`,
+          `borderw=${borderWidth}`,
           `bordercolor=${borderColor}`,
+          ...bannerStyle,
+          ...alphaStyle,
           'shadowcolor=black@0.9',
-          'shadowx=2',
-          'shadowy=2',
-          `x=${clamp(x, 0, Math.max(0, width - Math.round(charWidth)))}`,
+          'shadowx=3',
+          'shadowy=3',
+          `x=${clamp(x, 0, Math.max(0, width - Math.ceil(captionTextWidth(word.word, fontSize, fontMetrics))))}`,
           `y=${firstLineTop + lineIndex * lineHeight}`,
-          `enable='between(t,${seconds(start)},${seconds(end)})'`,
+          `enable='gte(t,${seconds(start)})*lt(t,${seconds(end)})'`,
         ].join(':')
       );
     });
@@ -285,6 +468,7 @@ interface Segment {
   video: string;
   audio: string;
   duration: number;
+  transitionIn?: ClipTransition;
 }
 
 /**
@@ -363,22 +547,57 @@ export function compileTimelineToFiltergraph(
   const silence = (duration: number, label: string) =>
     `anullsrc=r=44100:cl=stereo:d=${seconds(duration)},${audioFormat}[${label}]`;
 
-  const fitFrame = (zoom = 1) => {
+  interface MotionStop {
+    scale: number;
+    position: { x: number; y: number };
+    easing: KeyframeEasing;
+  }
+  const still: MotionStop = { scale: 1, position: { x: 0, y: 0 }, easing: 'linear' };
+  const fitFrame = (from: MotionStop = still, to: MotionStop = still, duration = 0) => {
+    const startScale = clamp(from.scale || 1, 1, 1.6);
+    const endScale = clamp(to.scale || 1, 1, 1.6);
+    const startX = clamp(from.position?.x || 0, -0.5, 0.5);
+    const startY = clamp(from.position?.y || 0, -0.5, 0.5);
+    const endX = clamp(to.position?.x || 0, -0.5, 0.5);
+    const endY = clamp(to.position?.y || 0, -0.5, 0.5);
+    const animated = duration > 0 && (
+      Math.abs(endScale - startScale) > 0.002 ||
+      Math.abs(endX - startX) > 0.002 ||
+      Math.abs(endY - startY) > 0.002
+    );
     const steps = [
       `scale=${targetWidth}:${targetHeight}:force_original_aspect_ratio=increase`,
-      `crop=${targetWidth}:${targetHeight}`,
       'setsar=1',
     ];
-    if (zoom > 1.05) {
+
+    if (animated) {
+      const frameCount = Math.max(2, Math.round(duration * fps));
+      const progress = `min(on/${frameCount - 1},1)`;
+      const eased = from.easing === 'easeIn'
+        ? `(${progress}*${progress})`
+        : from.easing === 'easeOut'
+          ? `(1-(1-${progress})*(1-${progress}))`
+          : from.easing === 'easeInOut'
+            ? `(${progress}*${progress}*(3-2*${progress}))`
+            : progress;
+      const zoom = `(${startScale.toFixed(4)}+${(endScale - startScale).toFixed(4)}*${eased})`;
+      const x = `(${startX.toFixed(4)}+${(endX - startX).toFixed(4)}*${eased})`;
+      const y = `(${startY.toFixed(4)}+${(endY - startY).toFixed(4)}*${eased})`;
       steps.push(
-        `crop=w=${even(targetWidth / zoom)}:h=${even(targetHeight / zoom)}:x=(iw-ow)/2:y=(ih-oh)/2`,
-        `scale=${targetWidth}:${targetHeight}`
+        `zoompan=z='${zoom}':x='(iw-iw/zoom)*(0.5+${x}*2)':y='(ih-ih/zoom)*(0.5+${y}*2)':d=1:s=${targetWidth}x${targetHeight}:fps=${fps}`
       );
+    } else {
+      steps.push(`crop=${targetWidth}:${targetHeight}`);
+      if (startScale > 1.05) {
+        steps.push(
+          `crop=w=${even(targetWidth / startScale)}:h=${even(targetHeight / startScale)}:x=(iw-ow)*(0.5+${startX.toFixed(4)}*2):y=(ih-oh)*(0.5+${startY.toFixed(4)}*2)`,
+          `scale=${targetWidth}:${targetHeight}`
+        );
+      }
+      steps.push(`fps=${fps}`);
     }
-    steps.push(`fps=${fps}`);
-    // The second `scale` used by a zoom can reintroduce a non-square SAR (e.g. 3368:3375) because
-    // the even-rounded crop ratio no longer exactly matches the target. Concat refuses segments
-    // whose SAR differs, so square pixels must be the final word on every path after all scaling.
+    // A second scale can reintroduce a non-square SAR because the even-rounded crop ratio no
+    // longer exactly matches the target. Concat requires every segment to agree on square pixels.
     steps.push('setsar=1');
     return steps.join(',');
   };
@@ -414,22 +633,30 @@ export function compileTimelineToFiltergraph(
       .map((keyframe) => ({
         offset: clamp(Number(keyframe.timeOffset) || 0, 0, duration),
         scale: clamp(Number(keyframe.scale) || 1, 1, 1.6),
+        position: {
+          x: clamp(Number(keyframe.position?.x) || 0, -0.5, 0.5),
+          y: clamp(Number(keyframe.position?.y) || 0, -0.5, 0.5),
+        },
+        easing: keyframe.easing || 'linear' as KeyframeEasing,
       }))
       .filter((keyframe, keyframeIndex, all) =>
         keyframeIndex === 0 || keyframe.offset - all[keyframeIndex - 1].offset >= 0.08
       )
       .sort((a, b) => a.offset - b.offset);
-    if (stops.length && stops[0].offset > 0.05) stops.unshift({ offset: 0, scale: stops[0].scale });
+    if (stops.length && stops[0].offset > 0.05) {
+      stops.unshift({ ...stops[0], offset: 0 });
+    }
     if (stops.length && stops[stops.length - 1].offset < duration - 0.05) {
-      stops.push({ offset: duration, scale: stops[stops.length - 1].scale });
+      stops.push({ ...stops[stops.length - 1], offset: duration });
     }
     const intervals = stops.length >= 2
       ? stops.slice(0, -1).map((stop, stopIndex) => ({
           start: stop.offset,
           end: stops[stopIndex + 1].offset,
-          zoom: stop.scale,
+          from: stop,
+          to: stops[stopIndex + 1],
         }))
-      : [{ start: 0, end: duration, zoom: 1 }];
+      : [{ start: 0, end: duration, from: still, to: still }];
 
     intervals.forEach((interval, subIndex) => {
       const intervalDuration = interval.end - interval.start;
@@ -441,7 +668,7 @@ export function compileTimelineToFiltergraph(
       filterSteps.push(
         `[${inputIndex}:v:0]trim=start=${seconds(intervalSourceStart)}:duration=${seconds(intervalSourceSpan)},setpts=PTS-STARTPTS${
           speed !== 1 ? `,setpts=PTS/${speed.toFixed(3)}` : ''
-        },${fitFrame(interval.zoom)},trim=duration=${seconds(intervalDuration)},setpts=PTS-STARTPTS[${vLabel}]`
+        },${fitFrame(interval.from, interval.to, intervalDuration)},trim=duration=${seconds(intervalDuration)},setpts=PTS-STARTPTS[${vLabel}]`
       );
 
       const aLabel = `a_seg_${index}${suffix}`;
@@ -468,7 +695,12 @@ export function compileTimelineToFiltergraph(
       } else {
         filterSteps.push(silence(intervalDuration, aLabel));
       }
-      segments.push({ video: `[${vLabel}]`, audio: `[${aLabel}]`, duration: intervalDuration });
+      segments.push({
+        video: `[${vLabel}]`,
+        audio: `[${aLabel}]`,
+        duration: intervalDuration,
+        transitionIn: subIndex === 0 ? clip.transition : undefined,
+      });
     });
     cursor = end;
   });
@@ -482,8 +714,29 @@ export function compileTimelineToFiltergraph(
     segments.push({ video: '[v_tail]', audio: '[a_tail]', duration });
   }
 
-  // 2. Concatenate on the timeline clock. A straight cut is more faithful to the EDL than a
-  // crossfade that silently shortens the declared duration.
+  // 2. Flash and dip transitions happen inside the two shots beside the cut. Unlike xfade, they
+  // do not overlap source time and silently shorten the creator's declared timeline.
+  segments.forEach((segment, index) => {
+    const effects: string[] = [];
+    const addFade = (transition: ClipTransition | undefined, outgoing: boolean, neighborDuration: number) => {
+      if (!transition || transition.type === 'none' || transition.type === 'wipeleft') return;
+      const color = transition.type === 'flash' ? 'white' : 'black';
+      const length = clamp(transition.durationSec || 0.2, 0.08, Math.min(0.45, segment.duration / 3, neighborDuration / 3));
+      const half = length / 2;
+      effects.push(outgoing
+        ? `fade=t=out:st=${seconds(segment.duration - half)}:d=${seconds(half)}:color=${color}`
+        : `fade=t=in:st=0:d=${seconds(half)}:color=${color}`);
+    };
+    addFade(segment.transitionIn, false, segment.duration);
+    const next = segments[index + 1];
+    if (next) addFade(next.transitionIn, true, next.duration);
+    if (!effects.length) return;
+    const ready = `[v_ready_${index}]`;
+    filterSteps.push(`${segment.video}${effects.join(',')}${ready}`);
+    segment.video = ready;
+  });
+
+  // Concatenate on the timeline clock; every segment still contributes its full declared duration.
   let currentVideoOut = segments[0].video;
   let currentAudioOut = segments[0].audio;
   if (segments.length > 1) {
@@ -523,7 +776,9 @@ export function compileTimelineToFiltergraph(
     currentVideoOut = '[v_graded]';
   }
 
-  const captionOverlay = buildCaptionOverlay(textClips, targetWidth, targetHeight, prefix);
+  const captionOverlay = buildCaptionOverlay(
+    textClips, targetWidth, targetHeight, prefix, options.captionFontMetrics, options.captionFormat
+  );
   if (captionOverlay.hasCaptions) {
     const captionedLabel = '[v_captioned]';
     filterSteps.push(`${currentVideoOut}${captionOverlay.filter}[v_captioned]`);

@@ -889,8 +889,8 @@ Respond ONLY with pure JSON matching this exact structure:
   },
 
   // ---- Press ----
-  // One click that comes back with a reel, a carousel and caption files. The server picks the span
-  // and writes everything it can reach; the reel itself is encoded in this tab and filed afterwards.
+  // One click that comes back with a reel, a carousel and caption files. The tab directs the edit;
+  // the server renders it, with the browser exporter retained as a fallback.
   async startPress(input: {
     videoId: string;
     style: PressStyleId;
@@ -913,16 +913,30 @@ Respond ONLY with pure JSON matching this exact structure:
     return Array.isArray(d.data) ? d.data : [];
   },
 
-  async getPress(id: string): Promise<PressJob | null> {
-    const d = await json<{ data: PressJob | null }>(await fetch(`/api/press/${id}`));
+  async getPress(id: string, signal?: AbortSignal): Promise<PressJob | null> {
+    const d = await json<{ data: PressJob | null }>(await fetch(`/api/press/${id}`, { signal }));
     return d.data ?? null;
   },
 
-  /**
-   * Say what the browser's encode came out as: either the clip it uploaded, or the reason it did
-   * not. The reply is the settled job, read back from the vault — the length and size a press
-   * reports are the server's own numbers, never the ones the tab claimed.
-   */
+  async renderPress(id: string, input: { project: TimelineProject; detectedBoundaries: number[] }): Promise<{
+    video: Video;
+    job: PressJob;
+    shotCount: number;
+    detectedShotCount: number;
+  }> {
+    const d = await json<{ data: {
+      video: Video;
+      job: PressJob;
+      shotCount: number;
+      detectedShotCount: number;
+    } }>(await fetch(`/api/press/${id}/render`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(input),
+    }));
+    return d.data;
+  },
+
   /** Save the creator's edits to the carousel text. Every card, in order; the server keeps the count fixed. */
   async savePressDeck(id: string, slides: { headline: string; supportingText: string }[]): Promise<PressJob> {
     const d = await json<{ data: PressJob }>(
@@ -935,6 +949,7 @@ Respond ONLY with pure JSON matching this exact structure:
     return d.data;
   },
 
+  /** File a browser-encoded reel, or report why that encode did not finish. */
   async settlePressReel(id: string, reel: { clipVideoId?: string; error?: string }): Promise<PressJob> {
     const d = await json<{ data: PressJob }>(
       await fetch(`/api/press/${id}/reel`, {

@@ -118,6 +118,7 @@ describe('Mongo Press update shape', () => {
     const changes: PressProgress = {
       steps: [{ id: 'reel', state: 'failed', detail: '$literal error' }],
       bundle: { title: '$literal title', deck: { slides: [], socialCaption: '$literal caption', modelUsed: 'test' } },
+      renderVideoId: 'vid_render_1',
     };
 
     expect(await store.patchJob(input.userId, 'press-id', changes)).toEqual({ id: 'press-id', userId: input.userId });
@@ -144,6 +145,7 @@ describe('Mongo Press update shape', () => {
       '$bundle',
       { $literal: changes.bundle },
     ]);
+    expect(pipeline[0].$set.renderVideoId).toBe('vid_render_1');
     const reel = { $arrayElemAt: [{ $filter: { input: '$steps', cond: { $eq: ['$$this.id', 'reel'] } } }, 0] };
     const failed = { $eq: ['$$reel.state', 'failed'] };
     expect(pipeline[1].$set.status).toEqual({

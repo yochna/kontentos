@@ -128,8 +128,8 @@ describe('compileTimelineToFiltergraph', () => {
       sourceHasAudio: { '/uploads/a.mp4': false },
     });
 
-    expect(compiled.filterComplex).toContain('eq=contrast=1.18:brightness=0.008:saturation=1.2');
-    expect(compiled.filterComplex).toContain('vignette=PI/5.2');
+    expect(compiled.filterComplex).toContain('eq=contrast=1.24:brightness=0.006:saturation=1.32');
+    expect(compiled.filterComplex).toContain('vignette=PI/4.5');
     expect(compiled.filterComplex).toContain('[v_graded]');
     expect(compiled.filterComplex.indexOf('[v_graded]')).toBeLessThan(
       compiled.filterComplex.indexOf('[v_captioned]')
@@ -168,6 +168,11 @@ describe('compileTimelineToFiltergraph', () => {
     expect(pill.filterComplex).toContain('box=1');
     expect(pill.filterComplex).toContain('boxcolor=0x0c2238@0.56');
     expect(pill.filterComplex).toContain('boxborderw=');
+    const activeWord = pill.filterComplex.slice(pill.filterComplex.indexOf('textfile=word_000_000.txt'));
+    expect(activeWord).toContain('box=1');
+    expect(activeWord).toContain('borderw=6');
+    expect(activeWord).toContain('shadowx=3');
+    expect(activeWord).not.toContain('between(t,');
   });
 
   it('keeps each caption’s own size, colour and position in the burn-in', () => {
@@ -394,5 +399,159 @@ describe('compileTimelineToFiltergraph', () => {
     // Everything after the zoom's second scale must still normalise SAR before the segment label.
     const afterZoomScale = zoomChain.split('scale=1080:1920').pop()!;
     expect(afterZoomScale).toContain('setsar=1');
+  });
+});
+
+describe('Magic motion and caption treatments', () => {
+  it('compiles an eased scale-and-position move into a real zoompan expression', () => {
+    const compiled = compileTimelineToFiltergraph(project({
+      captions: [],
+      clips: [videoClip({
+        keyframes: [
+          { timeOffset: 0, scale: 1, position: { x: 0, y: 0 }, easing: 'easeInOut' },
+          { timeOffset: 2, scale: 1.2, position: { x: 0.035, y: -0.012 }, easing: 'linear' },
+        ],
+      })],
+    }), { sourceHasAudio: { '/uploads/a.mp4': false } });
+
+    expect(compiled.filterComplex).toContain("zoompan=z='(1.0000+0.2000*(");
+    expect(compiled.filterComplex).toContain("x='(iw-iw/zoom)*(0.5+(0.0000+0.0350*");
+    expect(compiled.filterComplex).toContain("y='(ih-ih/zoom)*(0.5+(0.0000+-0.0120*");
+    expect(compiled.filterComplex).toContain(':d=1:s=1080x1920:fps=30');
+    expect(compiled.filterComplex).not.toContain('.toFixed');
+    expect(compiled.filterComplex).not.toContain('xfade');
+  });
+
+  it('fades outline captions at their own cue bounds', () => {
+    const base = caption();
+    const compiled = compileTimelineToFiltergraph(project({
+      captions: [caption({ style: { ...base.style, animation: 'fade' } })],
+    }), { sourceHasAudio: { '/uploads/a.mp4': false } });
+
+    expect(compiled.filterComplex).toContain(
+      "alpha='min(min(max(0,(t-0.200)/0.12),max(0,(1.700-t)/0.12)),1)'"
+    );
+  });
+
+  it('draws minimal captions without redundant active-word files', () => {
+    const base = caption();
+    const compiled = compileTimelineToFiltergraph(project({
+      captions: [caption({ style: { ...base.style, animation: 'none' } })],
+    }), { sourceHasAudio: { '/uploads/a.mp4': false } });
+
+    expect(compiled.hasCaptions).toBe(true);
+    expect(compiled.captionFiles.some((file) => file.name.startsWith('cap_'))).toBe(true);
+    expect(compiled.captionFiles.some((file) => file.name.startsWith('word_'))).toBe(false);
+  });
+
+  it('compiles native captions as one ASS layer with exclusive word timings', () => {
+    const compiled = compileTimelineToFiltergraph(project({
+      captions: [caption({ duration: 1.4 })],
+    }), {
+      sourceHasAudio: { '/uploads/a.mp4': false },
+      captionFormat: 'ass',
+      captionFontMetrics: { unitsPerEm: 1000, advances: {}, family: 'Caption Test' },
+    });
+
+    expect(compiled.filterComplex).toContain('subtitles=filename=captions.ass:fontsdir=.');
+    expect(compiled.filterComplex).not.toContain('drawtext=');
+    expect(compiled.captionFiles).toHaveLength(1);
+    const ass = compiled.captionFiles[0].text;
+    const events = ass.split(/\r?\n/).filter((line) => line.startsWith('Dialogue:'));
+    expect(events).toHaveLength(4);
+    expect(events[0]).toContain('0:00:00.20,0:00:00.50');
+    expect(events[0].toLowerCase()).toContain('{\\c&h0066e0ff}make{\\c&h00ffffff}');
+    expect(events[3]).toContain('0:00:01.20,0:00:01.60');
+    expect(ass).toContain('Style: Magic_000,Caption Test,60,');
+  });
+
+  it('writes complete ASS style rows so native captions keep their size and pill', () => {
+    const base = caption();
+    const compiled = compileTimelineToFiltergraph(project({
+      captions: [caption({
+        style: {
+          ...base.style,
+          animation: 'bannerPill',
+          fontSize: 72,
+          bannerPillColorHex: 'rgba(255,224,102,0.96)',
+        },
+      })],
+    }), {
+      width: 720,
+      height: 1280,
+      sourceHasAudio: { '/uploads/a.mp4': false },
+      captionFormat: 'ass',
+    });
+    const ass = compiled.captionFiles[0].text;
+    const styleRows = ass.split(/\r?\n/)
+      .filter((line) => line.startsWith('Style:'))
+      .filter((line) => line.includes('Magic_000'));
+
+    expect(styleRows).toHaveLength(1);
+    expect(styleRows[0]).toContain('Style: Magic_000,Arial,48,');
+    expect(styleRows[0]).toContain(',&H0a66e0ff,');
+    expect(styleRows[0]).toMatch(/,3,13,0,8,/);
+  });
+
+  it('keeps untimed equal-colour bookends static in ASS', () => {
+    const base = caption();
+    const compiled = compileTimelineToFiltergraph(project({
+      captions: [caption({
+        content: 'KONTENTOS',
+        style: { ...base.style, words: [], activeWordColorHex: '#FFFFFF', animation: 'fade' },
+      })],
+    }), { sourceHasAudio: { '/uploads/a.mp4': false }, captionFormat: 'ass' });
+    const events = compiled.captionFiles[0].text.split(/\r?\n/).filter((line) => line.startsWith('Dialogue:'));
+
+    expect(events).toHaveLength(1);
+    expect(events[0]).toContain('\\fad(120,120)');
+    expect(events[0]).not.toContain('{\\c');
+  });
+
+  it('keeps a dense native Montage below the Windows command-line limit', () => {
+    const clipCount = 44;
+    const duration = 24 / clipCount;
+    const dense = project({
+      captions: [],
+      clips: Array.from({ length: clipCount }, (_, index) => videoClip({
+        id: `shot_${index}`,
+        startOnTimeline: index * duration,
+        duration,
+        sourceStartOffset: index * duration,
+        keyframes: [
+          { timeOffset: 0, scale: 1, position: { x: 0, y: 0 }, easing: 'easeInOut' },
+          { timeOffset: duration, scale: 1.08, position: { x: 0.02, y: 0 }, easing: 'linear' },
+        ],
+      })),
+    });
+    dense.projectMetadata.totalDuration = 24;
+    const compiled = compileTimelineToFiltergraph(dense, {
+      sourceHasAudio: { '/uploads/a.mp4': false },
+      captionFormat: 'ass',
+    });
+
+    expect(compiled.filterComplex.length).toBeLessThan(30_000);
+  });
+
+  it.each([
+    ['flash', 'white'],
+    ['fadeblack', 'black'],
+  ] as const)('keeps %s transitions inside adjacent shot durations', (type, color) => {
+    const compiled = compileTimelineToFiltergraph(project({
+      captions: [],
+      clips: [
+        videoClip({ id: 'a', startOnTimeline: 0, duration: 1, sourceStartOffset: 0, keyframes: [] }),
+        videoClip({
+          id: 'b', startOnTimeline: 1, duration: 1, sourceStartOffset: 2, keyframes: [],
+          transition: { type, durationSec: 0.3 },
+        }),
+      ],
+    }), { sourceHasAudio: { '/uploads/a.mp4': false } });
+
+    expect(compiled.totalDuration).toBe(2);
+    expect(compiled.filterComplex).toContain(`fade=t=out:st=0.850:d=0.150:color=${color}`);
+    expect(compiled.filterComplex).toContain(`fade=t=in:st=0:d=0.150:color=${color}`);
+    expect(compiled.filterComplex).toContain('concat=n=2:v=1:a=1');
+    expect(compiled.filterComplex).not.toContain('xfade');
   });
 });

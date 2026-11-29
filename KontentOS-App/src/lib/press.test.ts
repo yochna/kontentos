@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { deckByline, plainHighlights, splitHighlights } from './press';
+import { deckByline, plainHighlights, pressOutputIds, preferredPressSource, splitHighlights, type PressJob } from './press';
 
 describe('splitHighlights', () => {
   it('lights the bracketed words and drops the brackets', () => {
@@ -39,5 +39,25 @@ describe('deckByline', () => {
   it('says plainly when the cards were cut from the transcript, and when the creator edited them', () => {
     expect(deckByline({ ...deck, modelUsed: 'transcript' })).toMatch(/no engine answered/);
     expect(deckByline({ ...deck, edited: true })).toBe('Written by gemini-test, then edited by you.');
+  });
+});
+
+describe('Press source provenance', () => {
+  it('recognizes only finished Press outputs and deduplicates their ids', () => {
+    const jobs = [
+      { bundle: { clipVideoId: 'edited_1' } },
+      { bundle: { clipVideoId: 'edited_1' } },
+      { bundle: { clipVideoId: '' } },
+      { bundle: null },
+    ] as PressJob[];
+    expect([...pressOutputIds(jobs)]).toEqual(['edited_1']);
+  });
+
+  it('restores the job source before defaulting to an original upload', () => {
+    const sources = [{ id: 'edited_1' }, { id: 'original_1' }, { id: 'original_2' }];
+    expect(preferredPressSource(sources, new Set(['edited_1']), 'original_2')?.id).toBe('original_2');
+    expect(preferredPressSource(sources, new Set(['edited_1']), 'missing')?.id).toBe('original_1');
+    expect(preferredPressSource([sources[0]], new Set(['edited_1']))?.id).toBe('edited_1');
+    expect(preferredPressSource([], new Set())).toBeUndefined();
   });
 });
