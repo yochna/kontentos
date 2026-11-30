@@ -12,6 +12,7 @@ import {
   outputDuration,
   parseSilences,
   planShots,
+  reelSize,
   retimeWords,
   wordsFromCues,
   type ReelFonts,
@@ -143,5 +144,24 @@ describe('reel filtergraph', () => {
     expect(graph).toContain('boxblur');
     expect(graph).toContain('scale=1080:608');
     expect(graph).not.toContain('sidechaincompress');
+  });
+});
+
+describe('reel size', () => {
+  it('renders 720p on a small host and 1080p on a big one', () => {
+    expect(reelSize(512 * 1024 ** 2)).toEqual({ width: 720, height: 1280 });
+    expect(reelSize(4 * 1024 ** 3)).toEqual({ width: 1080, height: 1920 });
+  });
+
+  it('scales the frame and bar to the output size', () => {
+    const { videoGraph, audioGraph } = buildFilterGraph({
+      keep: [{ start: 0, end: 4 }], shots: [{ start: 0, end: 4, level: 0 }], finish: REEL_FINISHES.hook,
+      accent: '#7C5CFF', duration: 4, musicInput: null, sfxInput: null, whooshes: [], flashes: [],
+      captionsFile: null, size: { width: 720, height: 1280 }, source: { width: 1080, height: 1920, hasAudio: true },
+    });
+    expect(videoGraph).toContain('crop=720:1280');
+    expect(videoGraph).not.toContain('[0:a]');
+    expect(audioGraph).toContain('[0:a]');
+    expect(audioGraph).not.toContain('[0:v]');
   });
 });

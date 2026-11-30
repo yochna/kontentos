@@ -24,8 +24,34 @@ import { captionTextWidth, readCaptionFontMetrics, type CaptionFontMetrics } fro
 import { generateSyntheticSfxWav } from '../src/utils/sfxBufferGenerator.js';
 import { srtTimestamp, vttTimestamp } from '../src/lib/captionFiles.js';
 
+/** Caption and layout space. Captions are authored here and libass scales them to the output size. */
 export const REEL_WIDTH = 1080;
 export const REEL_HEIGHT = 1920;
+
+export interface ReelSize { width: number; height: number }
+
+/**
+ * Output size. 1080x1920 needs ~400 MB of FFmpeg memory; a 512 MB host (Render's free plan) cannot
+ * spare that next to Node, so small machines render 720x1280. REEL_HEIGHT overrides (1280 or 1920).
+ */
+export function reelSize(memoryBytes = hostMemoryBytes()): ReelSize {
+  const wanted = Number(process.env.REEL_HEIGHT);
+  if (wanted === 1920 || wanted === 1280) return { width: (wanted * 9) / 16, height: wanted };
+  return memoryBytes > 1.5 * 1024 ** 3 ? { width: 1080, height: 1920 } : { width: 720, height: 1280 };
+}
+
+function hostMemoryBytes(): number {
+  // A container's limit lives in its cgroup; os.totalmem() reports the whole host.
+  for (const file of ['/sys/fs/cgroup/memory.max', '/sys/fs/cgroup/memory/memory.limit_in_bytes']) {
+    try {
+      const value = Number(fs.readFileSync(file, 'utf8').trim());
+      if (Number.isFinite(value) && value > 0 && value < os.totalmem()) return value;
+    } catch {
+      // Not in a cgroup with a limit.
+    }
+  }
+  return os.totalmem();
+}
 export const REEL_FPS = 30;
 const RENDER_DEADLINE_MS = 12 * 60_000;
 const FRAME = 1 / REEL_FPS;
@@ -617,6 +643,8 @@ export interface GraphInput {
   /** Output-time flash cuts. */
   flashes: number[];
   captionsFile: string | null;
+  /** Output size; defaults to 1080x1920. */
+  size?: ReelSize;
 }
 
 const even = (value: number) => Math.max(2, Math.round(value / 2) * 2);
@@ -633,10 +661,27 @@ function zoomCrop(level: number, width: number, height: number): string {
   return `crop=${even(width / level)}:${even(height / level)}:(iw-ow)/2:(ih-oh)*0.42,scale=${width}:${height}:flags=lanczos,setsar=1`;
 }
 
-export function buildFilterGraph(input: GraphInput): { graph: string; videoLabel: string; audioLabel: string } {
+export interface ReelGraph {
+  /** Picture only: reads [0:v]. */
+  videoGraph: string;
+  /** Sound only: reads [0:a], plus the music and SFX inputs. */
+  audioGraph: string;
+  /** Both, for a single-pass render. */
+  graph: string;
+  videoLabel: string;
+  audioLabel: string;
+}
+
+/**
+ * The picture and the sound are separate graphs so they can render in separate passes: in one pass the
+ * audio chain's look-ahead (loudnorm, the sidechain) made FFmpeg queue hundreds of decoded frames, which
+ * took a 512 MB server down mid-render.
+ */
+export function buildFilterGraph(input: GraphInput): ReelGraph {
   const { finish, keep, shots, duration } = input;
-  const W = REEL_WIDTH;
-  const H = REEL_HEIGHT;
+  const W = input.size?.width ?? REEL_WIDTH;
+  const H = input.size?.height ?? REEL_HEIGHT;
+  const barH = Math.max(6, Math.round(H / 192));
   const parts: string[] = [];
   const keepExpr = keep.map((r) => `between(t,${t3(r.start)},${t3(r.end - FRAME / 2)})`).join('+');
   const landscape = input.source.width / Math.max(1, input.source.height) > 1.15;
@@ -680,11 +725,13 @@ export function buildFilterGraph(input: GraphInput): { graph: string; videoLabel
   if (input.captionsFile) finishing.push(`subtitles=filename=${input.captionsFile}:fontsdir=fonts`);
   parts.push(`[framed]${finishing.join(',')}[graded]`);
   if (finish.progressBar) {
-    parts.push(`color=c=${hex6(input.accent, '#FFD43B').replace('#', '0x')}:s=${W}x10:r=${REEL_FPS}:d=${t3(duration + 1)}[bar]`);
-    parts.push(`[graded][bar]overlay=x='-W+W*t/${t3(duration)}':y=H-10:shortest=1,format=yuv420p[vout]`);
+    parts.push(`color=c=${hex6(input.accent, '#FFD43B').replace('#', '0x')}:s=${W}x${barH}:r=${REEL_FPS}:d=${t3(duration + 1)}[bar]`);
+    parts.push(`[graded][bar]overlay=x='-W+W*t/${t3(duration)}':y=H-${barH}:shortest=1,format=yuv420p[vout]`);
   } else {
     parts.push(`[graded]format=yuv420p[vout]`);
   }
+
+  const videoParts = parts.splice(0, parts.length);
 
   // Audio.
   const fmt = 'aformat=sample_fmts=fltp:sample_rates=48000:channel_layouts=stereo';
@@ -723,7 +770,9 @@ export function buildFilterGraph(input: GraphInput): { graph: string; videoLabel
     parts.push(`${mixInputs.join('')}amix=inputs=${mixInputs.length}:normalize=0:duration=longest,atrim=0:${t3(duration)},alimiter=limit=0.95[aout]`);
   }
 
-  return { graph: parts.join(';\n'), videoLabel: '[vout]', audioLabel: '[aout]' };
+  const videoGraph = videoParts.join(';\n');
+  const audioGraph = parts.join(';\n');
+  return { videoGraph, audioGraph, graph: `${videoGraph};\n${audioGraph}`, videoLabel: '[vout]', audioLabel: '[aout]' };
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -853,6 +902,8 @@ export interface ComposeReelInput {
 
 export interface ComposeReelResult {
   bytes: number;
+  width: number;
+  height: number;
   duration: number;
   shots: number;
   removedSeconds: number;
@@ -879,6 +930,7 @@ export async function composeReel(input: ComposeReelInput): Promise<ComposeReelR
   const fonts = await loadFonts();
   const outputCues = cuesForOutput(input.cues, keep);
 
+  const size = reelSize();
   const tempDir = await fs.promises.mkdtemp(path.join(os.tmpdir(), 'kontentos-reel-'));
   let started = false;
   try {
@@ -889,36 +941,50 @@ export async function composeReel(input: ComposeReelInput): Promise<ComposeReelR
     const ass = buildCaptionsAss({ words, duration, finish, accent, fonts, hook: input.hook });
     await fs.promises.writeFile(path.join(tempDir, 'captions.ass'), ass, 'utf8');
 
-    const args = ['ffmpeg', '-hide_banner', '-nostdin', '-loglevel', 'error', '-progress', 'pipe:1',
-      '-ss', t3(input.span.start), '-t', t3(spanDuration), '-i', input.sourcePath];
+    const span = ['-ss', t3(input.span.start), '-t', t3(spanDuration)];
+    const audioArgs = ['ffmpeg', '-hide_banner', '-nostdin', '-loglevel', 'error', ...span, '-vn', '-i', input.sourcePath];
     let nextInput = 1;
     let musicInput: number | null = null;
     const musicPath = path.join(MUSIC_DIR, finish.music);
     if (input.music !== false && fs.existsSync(musicPath)) {
-      args.push('-stream_loop', '-1', '-i', musicPath);
+      audioArgs.push('-stream_loop', '-1', '-i', musicPath);
       musicInput = nextInput++;
     }
     let sfxInput: number | null = null;
     if (whooshes.length) {
       await fs.promises.writeFile(path.join(tempDir, 'whoosh.wav'), generateSyntheticSfxWav('whoosh'));
-      args.push('-i', 'whoosh.wav');
+      audioArgs.push('-i', 'whoosh.wav');
       sfxInput = nextInput++;
     }
     const graph = buildFilterGraph({
       keep, shots, finish, accent, duration, source, musicInput, sfxInput, whooshes, flashes,
-      captionsFile: 'captions.ass',
+      captionsFile: 'captions.ass', size,
     });
-    await fs.promises.writeFile(path.join(tempDir, 'graph.txt'), graph.graph, 'utf8');
+    await fs.promises.writeFile(path.join(tempDir, 'audio.txt'), graph.audioGraph, 'utf8');
+    await fs.promises.writeFile(path.join(tempDir, 'video.txt'), graph.videoGraph, 'utf8');
     await fs.promises.mkdir(path.dirname(input.outputPath), { recursive: true });
-    args.push(
-      '-filter_complex_script', 'graph.txt',
-      '-map', graph.videoLabel, '-map', graph.audioLabel,
+
+    // Pass 1: the soundtrack, small and fast.
+    audioArgs.push('-filter_complex_script', 'audio.txt', '-map', graph.audioLabel, '-t', t3(duration), '-c:a', 'pcm_s16le', '-y', 'mix.wav');
+    const audio = await run(audioArgs, { cwd: tempDir, timeoutMs: RENDER_DEADLINE_MS / 3 });
+    if (audio.code !== 0) {
+      const detail = audio.stderr.trim().split('\n').filter(Boolean).slice(-2).join(' ').slice(0, 300);
+      throw new Error(`The soundtrack could not be mixed${detail ? `: ${detail}` : '.'}`);
+    }
+
+    // Pass 2: the picture, muxed with the finished soundtrack. Threads and look-ahead are capped so a
+    // small server's memory holds; REEL_THREADS / REEL_PRESET tune it for bigger machines.
+    const threads = String(Math.max(1, Math.min(8, Number(process.env.REEL_THREADS) || 2)));
+    const args = ['ffmpeg', '-hide_banner', '-nostdin', '-loglevel', 'error', '-progress', 'pipe:1',
+      ...span, '-an', '-i', input.sourcePath, '-i', 'mix.wav',
+      '-filter_complex_script', 'video.txt',
+      '-map', graph.videoLabel, '-map', '1:a',
       '-t', t3(duration),
-      '-c:v', 'libx264', '-preset', process.env.REEL_PRESET || 'veryfast', '-crf', '19', '-pix_fmt', 'yuv420p',
-      '-profile:v', 'high', '-r', String(REEL_FPS),
+      '-c:v', 'libx264', '-preset', process.env.REEL_PRESET || 'veryfast', '-crf', '20', '-pix_fmt', 'yuv420p',
+      '-profile:v', 'high', '-r', String(REEL_FPS), '-threads', threads, '-x264-params', 'rc-lookahead=10',
       '-c:a', 'aac', '-b:a', '192k', '-ar', '48000',
       '-movflags', '+faststart', '-y', input.outputPath,
-    );
+    ];
     started = true;
     let progressText = '';
     const result = await run(args, {
@@ -940,6 +1006,8 @@ export async function composeReel(input: ComposeReelInput): Promise<ComposeReelR
     input.onProgress?.(1);
     return {
       bytes: stat.size,
+      width: size.width,
+      height: size.height,
       duration,
       shots: shots.length,
       removedSeconds: round3(spanDuration - duration),
