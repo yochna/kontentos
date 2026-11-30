@@ -160,19 +160,19 @@ type BtnVariant = 'primary' | 'secondary' | 'ghost' | 'soft' | 'danger';
 type BtnSize = 'sm' | 'md';
 
 const btnBase =
-  'inline-flex items-center justify-center gap-2 rounded-btn font-body font-medium transition-colors duration-100 ease-out kt-focus cursor-pointer select-none whitespace-nowrap';
+  'inline-flex items-center justify-center gap-1.5 rounded-full font-body font-medium transition-colors duration-100 ease-out kt-focus cursor-pointer select-none whitespace-nowrap';
 
 const btnVariants: Record<BtnVariant, string> = {
   primary: 'kt-btn-primary bg-primary text-on-primary font-semibold hover:bg-primary-hover',
-  secondary: 'kt-btn-secondary bg-surface-2 text-ink border border-line hover:bg-surface-3 hover:border-line-strong',
+  secondary: 'kt-btn-secondary bg-transparent text-ink border border-line-strong hover:bg-surface-2',
   ghost: 'bg-transparent text-ink-muted hover:text-ink hover:bg-surface-2',
   soft: 'bg-primary-soft text-primary hover:bg-primary-soft/80',
   danger: 'bg-danger/10 text-danger-ink border border-danger/30 hover:bg-danger/20',
 };
 
 const btnSizes: Record<BtnSize, string> = {
-  sm: 'text-[12.5px] h-7 px-2.5',
-  md: 'text-[13.5px] h-9 px-3.5',
+  sm: 'text-[12px] h-7 px-3',
+  md: 'text-[12.5px] h-8 px-3.5',
 };
 
 export function Button({
@@ -435,22 +435,24 @@ export function PageHeader({
   className?: string;
 }) {
   return (
-    <header className={`kt-page-head relative mb-2 pb-6 pt-1 ${className}`}>
-      <div className="relative flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
-        <div className="min-w-0 max-w-3xl">
-          <div className="flex items-center gap-1.5 text-[12.5px] text-ink-dim">
-            {icon && <Icon name={icon} size={15} />}
-            {eyebrow}
-          </div>
-          <h1 className="kt-hero-title mt-2 break-words [overflow-wrap:anywhere] text-[26px] font-semibold leading-[1.15] tracking-[-0.025em] text-balance text-ink sm:text-[30px]">
-            {title}
-          </h1>
-          {description && (
-            <p className="mt-2 max-w-[62ch] text-[14px] leading-relaxed text-ink-muted">{description}</p>
+    <header className={`kt-page-head relative mb-6 ${className}`}>
+      <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+        <div className="flex min-w-0 items-center gap-3">
+          {icon && (
+            <span className="grid h-10 w-10 shrink-0 place-items-center rounded-full border border-line-strong text-ink-muted">
+              <Icon name={icon} size={18} />
+            </span>
           )}
+          <div className="min-w-0">
+            <div className="text-[11.5px] text-ink-dim">{eyebrow}</div>
+            <h1 className="kt-hero-title break-words [overflow-wrap:anywhere] text-[21px] font-semibold leading-tight tracking-[-0.02em] text-ink">
+              {title}
+            </h1>
+          </div>
         </div>
         {actions && <div className="flex shrink-0 flex-wrap items-center gap-2 sm:justify-end">{actions}</div>}
       </div>
+      {description && <p className="mt-3 max-w-[70ch] text-[13px] leading-relaxed text-ink-muted">{description}</p>}
     </header>
   );
 }

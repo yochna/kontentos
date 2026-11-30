@@ -17,10 +17,11 @@ export function Spine({
   const magicOn = station === MAGIC_STATION.id;
 
   return (
-    <aside data-tour="spine" className="kt-side hidden w-[224px] shrink-0 flex-col border-r border-line bg-surface lg:flex">
-      <div className="flex h-[52px] items-center gap-2.5 border-b border-line px-4">
-        <span className="kt-logo grid h-[26px] w-[26px] place-items-center rounded-[6px] text-[13px] font-extrabold">K</span>
-        <span className="text-[15px] font-semibold tracking-[-0.01em] text-ink">KontentOS</span>
+    <aside data-tour="spine" className="kt-side hidden w-[232px] shrink-0 flex-col bg-app lg:flex">
+      <div className="flex h-[56px] items-center gap-2.5 px-4">
+        <span className="kt-logo grid h-[26px] w-[26px] place-items-center rounded-[7px] text-[13px] font-bold">K</span>
+        <span className="text-[14px] font-semibold tracking-[-0.01em] text-ink">KontentOS</span>
+        <Icon name="expand_more" size={16} className="text-ink-dim" />
       </div>
 
       <div className="px-3 pt-3">
@@ -28,7 +29,7 @@ export function Spine({
           type="button"
           onClick={() => onStation(MAGIC_STATION.id)}
           aria-current={magicOn ? 'page' : undefined}
-          className={`kt-magic-btn kt-focus flex h-9 w-full items-center gap-2 rounded-[7px] px-3 text-[13.5px] font-semibold ${magicOn ? 'is-on' : ''}`}
+          className={`kt-magic-btn kt-focus flex h-9 w-full items-center gap-2 rounded-[10px] px-3 text-[13px] font-semibold ${magicOn ? 'is-on' : ''}`}
         >
           <Icon name={MAGIC_STATION.icon} size={17} fill={1} />
           New reel
@@ -39,7 +40,7 @@ export function Spine({
       <nav className="flex-1 overflow-y-auto px-3 pb-3" aria-label="Main">
         {PHASES.map((phase) => (
           <div key={phase.id} className="mt-4">
-            <div className="px-2 pb-1 text-[11.5px] font-medium text-ink-dim" title={phase.note}>
+            <div className="px-2.5 pb-1.5 text-[10.5px] font-semibold uppercase tracking-[0.08em] text-ink-dim" title={phase.note}>
               {phase.label}
             </div>
             {phase.stations.map((s) => (
@@ -82,11 +83,11 @@ function NavItem({ id, active, onStation }: { id: StationId; active: boolean; on
       data-active={active}
       aria-current={active ? 'page' : undefined}
       title={meta.hint}
-      className={`kt-nav-item kt-focus group flex h-8 w-full items-center gap-2.5 rounded-[7px] px-2 text-[13.5px] transition-colors ${
-        active ? 'bg-surface-2 font-medium text-ink' : 'text-ink-muted hover:bg-surface-2/60 hover:text-ink'
+      className={`kt-nav-item kt-focus group flex h-[34px] w-full items-center gap-2.5 rounded-[9px] px-2.5 text-[13px] transition-colors ${
+        active ? 'bg-surface-3 font-medium text-ink' : 'text-ink-muted hover:bg-surface-2 hover:text-ink'
       }`}
     >
-      <Icon name={meta.icon} size={18} weight={active ? 500 : 400} className={active ? 'text-ink' : 'text-ink-dim group-hover:text-ink-muted'} />
+      <Icon name={meta.icon} size={17} weight={active ? 500 : 400} className={active ? 'text-ink' : 'text-ink-dim group-hover:text-ink-muted'} />
       {meta.label}
     </button>
   );
