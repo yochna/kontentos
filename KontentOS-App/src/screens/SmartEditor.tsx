@@ -62,7 +62,7 @@ import {
   type BrollCategory,
 } from '@/utils/brollEngine';
 import { extractAudioPeaks, slicePeaksForClip } from '@/utils/audioWaveform';
-import { useNavPayload } from '@/lib/nav';
+import { navigate, useNavPayload } from '@/lib/nav';
 import { fmtBytes, getSelectedCutId, selectCut, useSelectedCutId } from '@/lib/bench';
 import type { Video } from '@/lib/types';
 
@@ -144,6 +144,8 @@ export default function SmartEditor() {
   const {
     project,
     videos,
+    loading: libraryLoading,
+    setProject,
     activeDraft,
     loadProject,
     applyEdit,
@@ -161,6 +163,18 @@ export default function SmartEditor() {
     toggleCaptions,
     isCaptionsActive,
   } = useStore();
+
+  // A timeline survives in the workspace after its clip is deleted (or its file is lost on redeploy).
+  // Say so plainly instead of handing the player a file that no longer exists.
+  const missingSource = useMemo(() => {
+    if (!project || libraryLoading) return false;
+    const ids = project.tracks
+      .filter((t) => t.type === 'video' && t.id !== 'track-broll')
+      .flatMap((t) => t.clips)
+      .map((c) => (c.type === 'video' ? c.sourceFileId : ''))
+      .filter(Boolean);
+    return ids.length > 0 && ids.every((id) => !videos.some((v) => v.id === id && v.media_available !== false));
+  }, [project, videos, libraryLoading]);
 
   const [time, setTime] = useState(0);
   const [playing, setPlaying] = useState(false);
@@ -1166,7 +1180,23 @@ export default function SmartEditor() {
         onShowShortcuts={() => setShowShortcutsModal(true)}
       />
 
-      <div className="grid grid-cols-1 xl:grid-cols-[1fr_360px] gap-5">
+      {missingSource && (
+        <div role="alert" className="mb-5 flex flex-wrap items-center gap-4 rounded-card border border-[var(--accent)] bg-surface px-5 py-4">
+          <Icon name="videocam_off" size={22} className="shrink-0 text-[var(--accent)]" />
+          <div className="min-w-0 flex-1">
+            <div className="text-[14.5px] font-semibold text-ink">The clip for this timeline is gone</div>
+            <p className="mt-0.5 text-[13px] text-ink-muted">
+              It was deleted from your Library, or its file was lost when the server restarted. Start fresh, or open another clip.
+            </p>
+          </div>
+          <div className="flex flex-wrap gap-2">
+            <Button variant="secondary" icon="grid_view" onClick={() => navigate('content-library')}>Open Library</Button>
+            <Button icon="restart_alt" onClick={() => setProject(null)}>Start fresh</Button>
+          </div>
+        </div>
+      )}
+
+      <div className="grid grid-cols-1 xl:grid-cols-[minmax(0,1fr)_360px] gap-5">
         {/* Left: preview + multi-track timeline */}
         <div className="space-y-4 min-w-0">
           {/* Player & Preview Area */}
@@ -1382,7 +1412,7 @@ export default function SmartEditor() {
               </div>
 
               {/* Scrollable Timeline Lanes */}
-              <div className="overflow-x-auto flex-1 bg-app">
+              <div className="min-w-0 overflow-x-auto flex-1 bg-app">
                 <div
                   ref={contentRef}
                   className="relative select-none"
@@ -1481,7 +1511,7 @@ export default function SmartEditor() {
         <div className="space-y-4">
           {/* Tabs header */}
           <Tabs value={activeTab} onValueChange={(v) => setActiveTab(v as typeof activeTab)}>
-            <TabsList variant="pill" aria-label="Editor tools" className="w-full border border-line bg-surface-2 p-1">
+            <TabsList variant="pill" aria-label="Editor tools" className="grid w-full grid-cols-3 gap-1 border border-line bg-surface-2 p-1">
               {[
                 { id: 'polish', label: 'Polish', icon: 'auto_awesome' },
                 { id: 'media', label: 'Footage', icon: 'video_library' },
@@ -1490,9 +1520,9 @@ export default function SmartEditor() {
                 { id: 'audio', label: 'Audio', icon: 'music_note' },
                 { id: 'inspector', label: 'Selected clip', icon: 'tune' },
               ].map((tab) => (
-                <TabsTrigger key={tab.id} value={tab.id} className="flex-1 px-2 py-1.5">
+                <TabsTrigger key={tab.id} value={tab.id} className="min-w-0 justify-center px-2 py-1.5">
                   <Icon name={tab.icon} size={14} />
-                  <span className="hidden sm:inline">{tab.label}</span>
+                  <span className="hidden truncate sm:inline">{tab.label === 'Selected clip' ? 'Clip' : tab.label}</span>
                 </TabsTrigger>
               ))}
             </TabsList>

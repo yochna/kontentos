@@ -442,7 +442,7 @@ export function PageHeader({
             {icon && <Icon name={icon} size={15} />}
             {eyebrow}
           </div>
-          <h1 className="kt-hero-title mt-2 break-words text-[26px] font-semibold leading-[1.15] tracking-[-0.025em] text-balance text-ink sm:text-[30px]">
+          <h1 className="kt-hero-title mt-2 break-words [overflow-wrap:anywhere] text-[26px] font-semibold leading-[1.15] tracking-[-0.025em] text-balance text-ink sm:text-[30px]">
             {title}
           </h1>
           {description && (
