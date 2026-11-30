@@ -41,7 +41,7 @@
 .mc-dropbar__file { display: flex; align-items: center; gap: 12px; flex: 1; min-width: 0; padding: 0 6px; text-align: left; }
 .mc-dropbar__file video { width: 34px; height: 48px; border-radius: 6px; object-fit: cover; background: #000; flex: none; }
 .mc-dropbar__file strong { display: block; font-size: 14.5px; font-weight: 550; color: var(--ink); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.mc-dropbar__file span { font-size: 12.5px; color: var(--ink-dim); font-family: var(--font-mono); }
+
 .mc-dropbar__x { margin-left: auto; display: grid; place-items: center; width: 30px; height: 30px; border-radius: 8px; border: 0; background: none; color: var(--ink-dim); cursor: pointer; }
 .mc-dropbar__x:hover { background: var(--surface-2); color: var(--ink); }
 .mc-dropbar__go { height: 48px !important; padding: 0 22px !important; border-radius: 10px !important; flex: none; }
