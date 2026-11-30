@@ -1,0 +1,104 @@
+/* Cinematic glow layer for Magic Click: light pools, travelling borders, floating reels. */
+@property --mc-angle { syntax: '<angle>'; initial-value: 0deg; inherits: false; }
+
+/* A pool of light behind the headline. */
+.mc-hero { position: relative; }
+.mc-hero::before {
+  content: ''; position: absolute; left: 50%; top: 8%; z-index: -1; width: min(900px, 90vw); height: 420px; transform: translateX(-50%);
+  background:
+    radial-gradient(40% 55% at 35% 45%, rgba(255, 122, 26, .38), transparent 70%),
+    radial-gradient(40% 55% at 65% 50%, rgba(168, 85, 247, .32), transparent 70%),
+    radial-gradient(30% 40% at 50% 70%, rgba(255, 77, 109, .28), transparent 70%);
+  filter: blur(40px); pointer-events: none; animation: mc-breathe 8s ease-in-out infinite alternate;
+}
+@keyframes mc-breathe { from { opacity: .75; transform: translateX(-50%) scale(1); } to { opacity: 1; transform: translateX(-50%) scale(1.08); } }
+.mc-title { background: var(--hero-ink); -webkit-background-clip: text; background-clip: text; color: transparent; padding-bottom: .08em; }
+.mc-title span {
+  background: var(--brand-grad); background-size: 200% 100%; -webkit-background-clip: text; background-clip: text; color: transparent;
+  animation: mc-shine 6s ease-in-out infinite alternate;
+}
+@keyframes mc-shine { from { background-position: 0% 0; } to { background-position: 100% 0; } }
+.mc-kicker {
+  padding: 6px 12px 6px 10px; border-radius: 999px; border: 1px solid rgba(255, 255, 255, .1);
+  background: rgba(255, 255, 255, .04); -webkit-backdrop-filter: blur(10px); backdrop-filter: blur(10px);
+}
+.mc-kicker i { box-shadow: 0 0 10px 2px rgba(255, 138, 61, .8); }
+
+/* Light travels around the drop bar. */
+.mc-dropbar {
+  position: relative; background: color-mix(in srgb, var(--surface-solid) 70%, transparent) !important;
+  -webkit-backdrop-filter: blur(20px); backdrop-filter: blur(20px);
+  box-shadow: 0 30px 80px -30px rgba(255, 90, 90, .45), inset 0 1px 0 rgba(255, 255, 255, .08) !important;
+}
+.mc-dropbar::after {
+  content: ''; position: absolute; inset: -1px; border-radius: inherit; padding: 1.5px; pointer-events: none;
+  background: conic-gradient(from var(--mc-angle), rgba(255, 255, 255, .08) 0 60%, #ff8a3d 75%, #ff4d6d 85%, #a855f7 93%, rgba(255, 255, 255, .08) 100%);
+  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0); -webkit-mask-composite: xor;
+  mask: linear-gradient(#000 0 0) content-box exclude, linear-gradient(#000 0 0);
+  animation: mc-orbit-angle 4s linear infinite;
+}
+@keyframes mc-orbit-angle { to { --mc-angle: 360deg; } }
+
+/* Floating reels in 3D around the hero (wide screens only). */
+.mc-orbit { position: absolute; inset: 0 0 auto; height: 900px; pointer-events: none; perspective: 1400px; display: none; }
+@media (min-width: 1280px) { .mc-orbit { display: block; } }
+.mc-orbit__reel {
+  position: absolute; width: 150px; aspect-ratio: 9 / 16; border-radius: 18px; overflow: hidden;
+  border: 1px solid rgba(255, 255, 255, .14);
+  box-shadow: 0 40px 80px -30px rgba(0, 0, 0, .9), 0 0 50px -10px rgba(255, 110, 80, .45);
+  animation: mc-float 9s ease-in-out infinite;
+}
+.mc-orbit__reel video { width: 100%; height: 100%; object-fit: cover; display: block; opacity: .9; }
+.mc-orbit__reel--1 { left: 3%; top: 90px; --r: rotateY(24deg) rotateZ(-6deg); transform: var(--r); }
+.mc-orbit__reel--2 { left: 2%; top: 640px; width: 120px; --r: rotateY(28deg) rotateZ(5deg); transform: var(--r); animation-delay: -3s; opacity: .7; }
+.mc-orbit__reel--3 { right: 3%; top: 110px; --r: rotateY(-24deg) rotateZ(6deg); transform: var(--r); animation-delay: -5s; }
+.mc-orbit__reel--4 { right: 2%; top: 660px; width: 120px; --r: rotateY(-28deg) rotateZ(-4deg); transform: var(--r); animation-delay: -1.5s; opacity: .7; }
+@keyframes mc-float { 0%, 100% { transform: var(--r) translateY(0); } 50% { transform: var(--r) translateY(-18px); } }
+
+/* Feature chips as small glass pills. */
+.mc-proof li { position: relative; background: rgba(255, 255, 255, .04) !important; -webkit-backdrop-filter: blur(10px); backdrop-filter: blur(10px); }
+.mc-proof .material-symbols-outlined { color: #ff9d5c !important; }
+
+/* Style tiles glow when chosen. */
+.mc-look__media { box-shadow: 0 20px 50px -28px rgba(0, 0, 0, .9); }
+.mc-look:hover .mc-look__media { box-shadow: 0 30px 60px -24px rgba(0, 0, 0, .9), 0 0 0 1px rgba(255, 255, 255, .16); }
+.mc-look.is-on .mc-look__media {
+  border-color: transparent !important;
+  box-shadow: 0 0 0 2px #ff8a3d, 0 0 40px -4px rgba(255, 110, 80, .7), 0 30px 60px -24px rgba(0, 0, 0, .9) !important;
+}
+.mc-look__check { background: var(--brand-grad) !important; color: #fff !important; box-shadow: 0 0 14px rgba(255, 110, 80, .8); }
+.mc-looks-head h2, .mc-stages h2, .mc-result-title { background: var(--hero-ink); -webkit-background-clip: text; background-clip: text; color: transparent; }
+.mc-looks-section { border-top-color: rgba(255, 255, 255, .06); }
+
+/* Floating action bar: glass with a glow. */
+.mc-float {
+  background: color-mix(in srgb, var(--surface-solid) 60%, transparent) !important;
+  box-shadow: 0 30px 70px -20px rgba(0, 0, 0, .9), 0 0 0 1px rgba(255, 255, 255, .06), 0 0 60px -20px rgba(255, 110, 80, .35) !important;
+}
+
+/* Working + result glow. */
+.mc-stage.is-active .mc-stage-dot { box-shadow: 0 0 18px rgba(255, 110, 80, .6); }
+.mc-bar i { background: var(--brand-grad) !important; box-shadow: 0 0 12px rgba(255, 110, 80, .8); }
+.mc-phone { box-shadow: 0 40px 100px -30px rgba(0, 0, 0, .9), 0 0 0 1px rgba(255, 255, 255, .1), 0 0 80px -20px rgba(255, 110, 80, .4) !important; }
+.mc-player__ambient { opacity: .7 !important; filter: blur(70px) saturate(1.6) !important; }
+.mc-ai { border-color: rgba(255, 138, 61, .3) !important; background: linear-gradient(180deg, rgba(255, 138, 61, .08), rgba(255, 255, 255, .02)) !important; }
+.mc-ai__badge { background: var(--brand-grad) !important; color: #fff !important; box-shadow: 0 0 18px rgba(255, 110, 80, .6); }
+.mc-hook { border-left: 0 !important; position: relative; }
+.mc-hook::before { content: ''; position: absolute; left: 0; top: 8px; bottom: 8px; width: 3px; border-radius: 3px; background: var(--brand-grad); }
+
+@media (prefers-reduced-motion: reduce) {
+  .mc-hero::before, .mc-title span, .mc-dropbar::after, .mc-orbit__reel { animation: none; }
+}
+
+/* Keep the floating reels clear of the hero copy on narrower desktops. */
+@media (max-width: 1499px) { .mc-orbit__reel--2, .mc-orbit__reel--4 { display: none; } .mc-orbit__reel { width: 128px; } .mc-orbit__reel--1 { left: 1.5%; } .mc-orbit__reel--3 { right: 1.5%; } }
+.mc-dropbar__file div span { font-size: 12.5px; color: var(--ink-dim); font-family: var(--font-mono); }
+.mc-dropbar__file span.material-symbols-outlined { font-family: 'Material Symbols Outlined' !important; }
+
+/* Home gets the same pool of light behind its headline. */
+.kt-home-top { position: relative; }
+.kt-home-top::before {
+  content: ''; position: absolute; left: -4%; top: -10%; z-index: -1; width: 70%; height: 340px; pointer-events: none;
+  background: radial-gradient(45% 60% at 30% 40%, rgba(255, 122, 26, .3), transparent 70%), radial-gradient(45% 60% at 70% 55%, rgba(168, 85, 247, .26), transparent 70%);
+  filter: blur(40px);
+}

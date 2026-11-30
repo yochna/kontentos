@@ -82,7 +82,7 @@ function LibraryTile({
         ) : video.thumbnail_url ? (
           <img src={video.thumbnail_url} alt="" />
         ) : (
-          <video ref={ref} src={`${video.file_url}#t=0.5`} muted loop playsInline preload="metadata" />
+          <video ref={ref} src={video.file_url} poster={`/api/videos/${video.id}/thumb.jpg`} muted loop playsInline preload="none" />
         )}
         {dur && <span className="kt-wall__tc kt-tc">{dur}</span>}
         {video.status !== 'ready' && <span className="kt-wall__status">{video.status}</span>}

@@ -101,7 +101,7 @@ function ClipTile({ video, onOpen }: { video: Video; onOpen: (id: string) => voi
       className="kt-bin__clip kt-focus group text-left"
     >
       <div className="kt-bin__frame">
-        <video ref={ref} src={`${video.file_url}#t=0.5`} muted loop playsInline preload="metadata" />
+        <video ref={ref} src={video.file_url} poster={`/api/videos/${video.id}/thumb.jpg`} muted loop playsInline preload="none" />
         <span className="kt-bin__tc kt-tc">{formatDuration(video.duration)}</span>
         <span className="kt-bin__cta"><Icon name="auto_awesome" size={15} fill={1} /> Make a reel</span>
       </div>

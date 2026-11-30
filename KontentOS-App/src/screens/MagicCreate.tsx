@@ -14,6 +14,7 @@ import { VIDEO_ACCEPT, uploadFileError } from '@/lib/uploadFile';
 import { PRESS_STYLES, pressTimecode, type PressJob, type PressStyleId } from '@/lib/press';
 import type { Video } from '@/lib/types';
 import './magic.css';
+import './magic-glow.css';
 
 /**
  * Magic Click — the product in one screen.
@@ -409,6 +410,13 @@ export default function MagicCreate() {
         </div>
       ) : (
         <>
+          <div className="mc-orbit" aria-hidden>
+            {(['hook', 'story', 'montage', 'product'] as const).map((id, i) => (
+              <div key={id} className={`mc-orbit__reel mc-orbit__reel--${i + 1}`}>
+                <video src={`/looks/${id}.mp4`} poster={`/looks/${id}.jpg`} muted autoPlay loop playsInline preload="metadata" />
+              </div>
+            ))}
+          </div>
           <section className="mc-hero">
             <p className="mc-kicker"><i aria-hidden /> Magic Click</p>
             <h1 className="mc-title">

@@ -1,4 +1,7 @@
 import express from 'express';
+import fs from 'node:fs';
+import path from 'node:path';
+import { spawn } from 'node:child_process';
 import * as db from '../db.js';
 import * as mediaStore from '../mediaStore.js';
 import { clipIdForFile } from '../mediaAccess.js';
@@ -98,6 +101,47 @@ router.get('/:id', async (req, res) => {
     });
   } catch (err: any) {
     res.status(500).json({ error: safeMessage(err, 'Failed to get video') });
+  }
+});
+
+// A JPEG poster frame for a clip, made once with FFmpeg and cached next to the uploads. Browsers do
+// not reliably paint a paused <video>'s first frame, so tiles show this instead of a black box.
+const THUMB_DIR = path.join(process.cwd(), 'uploads', '.thumbs');
+const thumbJobs = new Map<string, Promise<string | null>>();
+
+function makeThumb(videoId: string, fileUrl: string, duration: number): Promise<string | null> {
+  const out = path.join(THUMB_DIR, `${videoId}.jpg`);
+  if (fs.existsSync(out)) return Promise.resolve(out);
+  const running = thumbJobs.get(videoId);
+  if (running) return running;
+  const job = (async () => {
+    const src = await mediaStore.ensureLocalCopy(fileUrl);
+    if (!src) return null;
+    await fs.promises.mkdir(THUMB_DIR, { recursive: true });
+    const at = Math.min(Math.max(0.5, (duration || 2) * 0.2), 4).toFixed(2);
+    const ok = await new Promise<boolean>((resolve) => {
+      const child = spawn('ffmpeg', ['-hide_banner', '-nostdin', '-loglevel', 'error', '-ss', at, '-i', src, '-frames:v', '1',
+        '-vf', 'scale=360:-2', '-q:v', '5', '-y', out], { stdio: 'ignore' });
+      const timer = setTimeout(() => child.kill('SIGKILL'), 20_000);
+      child.on('error', () => { clearTimeout(timer); resolve(false); });
+      child.on('close', (code) => { clearTimeout(timer); resolve(code === 0); });
+    });
+    return ok && fs.existsSync(out) ? out : null;
+  })().finally(() => thumbJobs.delete(videoId));
+  thumbJobs.set(videoId, job);
+  return job;
+}
+
+router.get('/:id/thumb.jpg', async (req, res) => {
+  try {
+    const video = await db.getVideo(req.params.id, req.userId);
+    if (!video || !video.file_url) return res.status(404).end();
+    const file = await makeThumb(video.id, video.file_url, Number(video.duration) || 0);
+    if (!file) return res.status(404).end();
+    res.setHeader('Cache-Control', 'private, max-age=86400');
+    res.type('jpg').sendFile(file);
+  } catch {
+    res.status(500).end();
   }
 });
 
