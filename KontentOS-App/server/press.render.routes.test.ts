@@ -9,7 +9,9 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vites
 
 const native = vi.hoisted(() => ({ render: vi.fn() }));
 const engine = vi.hoisted(() => ({ available: true }));
+const director = vi.hoisted(() => ({ direct: vi.fn() }));
 
+vi.mock('./pressDirector.js', () => ({ directPressEdit: director.direct }));
 vi.mock('./magicRender.js', async (importOriginal) => {
   const actual = await importOriginal<typeof import('./magicRender.js')>();
   return { ...actual, renderMagicTimeline: native.render };
@@ -22,7 +24,7 @@ import * as mediaStore from './mediaStore.js';
 import * as pressStore from './pressStore.js';
 import pressRouter from './routes/press.js';
 import { srtTimestamp } from '../src/lib/captionFiles.js';
-import type { PressJob } from '../src/lib/press.js';
+import { pressSteps, type PressJob } from '../src/lib/press.js';
 
 const dataDir = path.join(os.tmpdir(), 'kontentos-vitest-db', 'press-native-render-routes');
 process.env.KONTENTOS_DATA_DIR = dataDir;
@@ -84,6 +86,11 @@ beforeAll(async () => {
 beforeEach(() => {
   native.render.mockReset();
   engine.available = true;
+  director.direct.mockReset();
+  director.direct.mockResolvedValue({
+    status: 'fallback', modelUsed: 'local', rationale: 'Local direction.', plan: null,
+    reason: 'No AI engine is configured on this server.', createdAt: new Date().toISOString(),
+  });
 });
 
 afterAll(() => {
@@ -154,6 +161,31 @@ async function startJob(cookie: string | null, sourceId: string): Promise<PressJ
   const res = await call('POST', '/api/press', { videoId: sourceId, style: 'hook' }, cookie);
   expect(res.status).toBe(200);
   return dataOf(res) as Promise<PressJob>;
+}
+
+async function seedStoredJob(userId: string, source: Awaited<ReturnType<typeof seedSource>>): Promise<PressJob> {
+  return pressStore.createJob({
+    userId,
+    styleId: 'hook',
+    sourceVideoId: source.id,
+    sourceTitle: source.title,
+    plan: {
+      span: { start: 0, end: 30 },
+      duration: 30,
+      targetAspect: '9:16',
+      source: {
+        videoId: source.id,
+        fileUrl: source.file_url ?? '',
+        fileSize: source.file_size ?? 0,
+        duration: source.duration ?? 30,
+        aspectRatio: source.aspect_ratio ?? '16:9',
+      },
+      shortened: false,
+      look: 'bold',
+      edit: 'punch',
+    },
+    steps: pressSteps().map((step) => step.id === 'reel' ? step : { ...step, state: 'done', detail: 'Ready' }),
+  });
 }
 
 async function readUntilWritten(cookie: string | null, id: string): Promise<PressJob> {
@@ -248,6 +280,30 @@ function deferred<T = void>() {
   let reject!: (reason?: unknown) => void;
   const promise = new Promise<T>((res, rej) => { resolve = res; reject = rej; });
   return { promise, resolve, reject };
+}
+
+function directorResult() {
+  return {
+    status: 'engine' as const,
+    modelUsed: 'test-director',
+    rationale: 'Open on the promise, then land the proof.',
+    plan: {
+      version: 1 as const,
+      rationale: 'Open on the promise, then land the proof.',
+      pace: 'balanced' as const,
+      hookWord: 0,
+      payoffWord: 3,
+      cutWords: [2],
+      punchWords: [3],
+      freezeWords: [],
+      transitions: [{ wordIndex: 2, type: 'glitch' as const }],
+      captionGroups: [[0, 3]] as Array<[number, number]>,
+      sfx: [],
+      opening: 'straight' as const,
+      ending: 'hold' as const,
+    },
+    createdAt: '2026-11-30T00:00:00.000',
+  };
 }
 
 async function waitForReel(cookie: string | null, id: string, state: 'running' | 'done' | 'failed', detail?: RegExp) {
@@ -650,5 +706,134 @@ describe('native Press render route', () => {
       copyGate.resolve();
       copySpy.mockRestore();
     }
+  });
+
+  it('directs from bounded real observations and persists the result without rendering', async () => {
+    const { cookie, userId } = await signup('press-director-success@test.example');
+    const source = await seedSource(userId);
+    const job = await startJob(cookie, source.id);
+    await readUntilWritten(cookie, job.id);
+    const result = directorResult();
+    director.direct.mockResolvedValueOnce(result);
+    const frame = 'data:image/jpeg;base64,' + 'A'.repeat(300);
+
+    const response = await call('POST', `/api/press/${job.id}/director`, {
+      frames: [
+        { timeSec: 1, dataUrl: frame, brightness: 0.5 },
+        { timeSec: 31, dataUrl: frame },
+        { timeSec: 2, dataUrl: 'data:image/svg+xml;base64,AAAA' },
+        null,
+        { timeSec: 3, dataUrl: frame },
+      ],
+      detectedBoundaries: [-1, 0, 4, 30, '8', null, 31],
+      audioPeaks: [0.5, 8, 30, 31, -2, '4'],
+      model: 'm'.repeat(100),
+    }, cookie);
+
+    expect(response.status).toBe(200);
+    const directed = await dataOf(response) as PressJob;
+    expect(directed.plan.director).toEqual(result);
+    expect(director.direct).toHaveBeenCalledTimes(1);
+    const input = director.direct.mock.calls[0][0];
+    expect(input.words.length).toBeGreaterThan(0);
+    expect(input.words[0]).toMatchObject({ index: 0, start: 0 });
+    expect(input.detectedBoundaries).toEqual([4]);
+    expect(input.audioPeaks).toEqual([0.5, 8]);
+    expect(input.frames).toEqual([
+      { timeSec: 1, dataUrl: frame, brightness: 0.5 },
+      { timeSec: 3, dataUrl: frame },
+    ]);
+    expect(input.preferredModel).toHaveLength(80);
+    expect(native.render).not.toHaveBeenCalled();
+    const reread = await dataOf(await call('GET', `/api/press/${job.id}`, undefined, cookie)) as PressJob;
+    expect(reread.plan.director).toEqual(result);
+  });
+
+  it('keeps directing tenant-scoped and refuses a source row that does not own its file', async () => {
+    const owner = shared;
+    const intruder = await signup('press-director-intruder@test.example');
+    const source = await seedSource(owner.userId);
+    const foreign = await seedSource(intruder.userId);
+    const job = await startJob(owner.cookie, source.id);
+    await readUntilWritten(owner.cookie, job.id);
+
+    const hidden = await call('POST', `/api/press/${job.id}/director`, {}, intruder.cookie);
+    expect(hidden.status).toBe(404);
+    expect(director.direct).not.toHaveBeenCalled();
+
+    await db.updateVideoStatus(source.id, undefined, { file_url: foreign.file_url }, owner.userId);
+    const poisoned = await call('POST', `/api/press/${job.id}/director`, {}, owner.cookie);
+    expect(poisoned.status).toBe(422);
+    expect((await json(poisoned)).error).toMatch(/no longer matches its vault row/i);
+    expect(director.direct).not.toHaveBeenCalled();
+  });
+
+  it('holds the render lock while the director thinks and releases it afterward', async () => {
+    const { cookie, userId } = shared;
+    const source = await seedSource(userId);
+    const job = await seedStoredJob(userId, source);
+    const gate = deferred();
+    const inside = deferred();
+    director.direct.mockImplementationOnce(async () => {
+      inside.resolve();
+      await gate.promise;
+      return directorResult();
+    });
+
+    const request = call('POST', `/api/press/${job.id}/director`, {}, cookie);
+    try {
+      await inside.promise;
+      const duplicate = await call('POST', `/api/press/${job.id}/director`, {}, cookie);
+      expect(duplicate.status).toBe(409);
+      const render = await call('POST', `/api/press/${job.id}/render`, { project: validProject(job) }, cookie);
+      expect(render.status).toBe(409);
+      expect(native.render).not.toHaveBeenCalled();
+    } finally {
+      gate.resolve();
+    }
+
+    expect((await request).status).toBe(200);
+    expect(director.direct).toHaveBeenCalledTimes(1);
+    native.render.mockImplementation(async (input) => {
+      createdFiles.add(input.outputPath);
+      fs.writeFileSync(input.outputPath, Buffer.alloc(1024, 8));
+      return { bytes: 1024 };
+    });
+    const retry = await call('POST', `/api/press/${job.id}/render`, { project: validProject(job) }, cookie);
+    expect(retry.status).toBe(202);
+    await waitForReel(cookie, job.id, 'done');
+  });
+
+  it('does not save a director result after the reel state changes', async () => {
+    const { cookie, userId } = shared;
+    const source = await seedSource(userId);
+    const job = await seedStoredJob(userId, source);
+    const gate = deferred();
+    const inside = deferred();
+    director.direct.mockImplementationOnce(async () => {
+      inside.resolve();
+      await gate.promise;
+      return directorResult();
+    });
+
+    const request = call('POST', `/api/press/${job.id}/director`, {}, cookie);
+    try {
+      await inside.promise;
+      await pressStore.patchJob(userId, job.id, {
+        steps: [{ id: 'reel', state: 'failed', detail: 'Changed while directing.' }],
+      });
+    } finally {
+      gate.resolve();
+    }
+
+    const refused = await request;
+    expect(refused.status).toBe(409);
+    expect((await json(refused)).error).toMatch(/changed while the director was thinking/i);
+    const current = await dataOf(await call('GET', `/api/press/${job.id}`, undefined, cookie)) as PressJob;
+    expect(current.plan.director).toBeUndefined();
+    expect(current.steps.find((step) => step.id === 'reel')).toMatchObject({
+      state: 'failed', detail: 'Changed while directing.',
+    });
+    expect(native.render).not.toHaveBeenCalled();
   });
 });

@@ -504,7 +504,7 @@ describe('Magic motion and caption treatments', () => {
     const events = compiled.captionFiles[0].text.split(/\r?\n/).filter((line) => line.startsWith('Dialogue:'));
 
     expect(events).toHaveLength(1);
-    expect(events[0]).toContain('\\fad(120,120)');
+    expect(events[0]).toContain('\\fad(90,90)');
     expect(events[0]).not.toContain('{\\c');
   });
 
@@ -553,5 +553,90 @@ describe('Magic motion and caption treatments', () => {
     expect(compiled.filterComplex).toContain(`fade=t=in:st=0:d=0.150:color=${color}`);
     expect(compiled.filterComplex).toContain('concat=n=2:v=1:a=1');
     expect(compiled.filterComplex).not.toContain('xfade');
+  });
+
+  it.each([
+    ['zoom', [
+      "zoompan=z='1+0.160*min(max((on/30-0.850)/0.150,0),1)'",
+      "zoompan=z='1+0.160*min(max(on/30/0.150,0),1)'",
+    ]],
+    ['whip', [
+      "gblur=sigma=7:enable='between(t,0.850,1.000)'",
+      "gblur=sigma=7:enable='between(t,0,0.150)'",
+      "zoompan=z='1.14':x='(iw-iw/zoom)*min(max((on/30-0.850)/0.150,0),1)'",
+      "zoompan=z='1.14':x='(iw-iw/zoom)*(1-min(max(on/30/0.150,0),1))'",
+    ]],
+    ['glitch', [
+      "rgbashift=rh=9:bh=-9:enable='between(t,0.850,1.000)'",
+      "rgbashift=rh=9:bh=-9:enable='between(t,0,0.150)'",
+      "noise=alls=16:allf=t+u:enable='between(t,0.850,1.000)'",
+      "noise=alls=16:allf=t+u:enable='between(t,0,0.150)'",
+    ]],
+  ] as const)('compiles %s motion on both sides of a cut', (type, fragments) => {
+    const compiled = compileTimelineToFiltergraph(project({
+      captions: [],
+      clips: [
+        videoClip({ id: 'a', startOnTimeline: 0, duration: 1, sourceStartOffset: 0, keyframes: [] }),
+        videoClip({
+          id: 'b', startOnTimeline: 1, duration: 1, sourceStartOffset: 2, keyframes: [],
+          transition: { type, durationSec: 0.3 },
+        }),
+      ],
+    }), { sourceHasAudio: { '/uploads/a.mp4': false } });
+
+    expect(compiled.totalDuration).toBe(2);
+    for (const fragment of fragments) expect(compiled.filterComplex).toContain(fragment);
+    expect(compiled.filterComplex).toContain('concat=n=2:v=1:a=1');
+    expect(compiled.filterComplex).not.toContain('xfade');
+  });
+
+  it('holds a same-source frame for a muted freeze overlay on the timeline clock', () => {
+    const frozen = project({
+      captions: [],
+      clips: [videoClip({ keyframes: [] })],
+    });
+    frozen.tracks.push({
+      id: 'track-broll', name: 'Freeze accents', type: 'video',
+      isMuted: false, isLocked: false, zIndex: 15,
+      clips: [videoClip({
+        id: 'freeze_0', startOnTimeline: 0.6, duration: 0.5, sourceStartOffset: 0.7,
+        freezeFrame: true, keyframes: [],
+        audioModifiers: { pitchShiftCents: 0, volume: 0, fadeInSec: 0, fadeOutSec: 0 },
+      })],
+    });
+    const compiled = compileTimelineToFiltergraph(frozen, {
+      sourceHasAudio: { '/uploads/a.mp4': true },
+    });
+
+    expect(compiled.inputArgs).toEqual(['-i', 'input.mp4']);
+    expect(compiled.filterComplex).toContain(
+      'trim=start=0.700:end_frame=1,setpts=PTS-STARTPTS,tpad=stop_mode=clone:stop_duration=0.500,trim=duration=0.500'
+    );
+    expect(compiled.filterComplex).toMatch(/trim=duration=0\.500,[\s\S]*setpts=PTS-STARTPTS\+0\.600\/TB/);
+    expect(compiled.filterComplex).toContain("overlay=enable='gte(t,0.600)*lt(t,1.100)':shortest=0");
+    expect(compiled.filterComplex).not.toContain('v_broll_0:a:0');
+  });
+
+  it.each([
+    ['kineticWave', '\\move(540,1554,540,1566,0,90)'],
+    ['popIn', '\\fscx92\\fscy92\\t(0,90,\\fscx108\\fscy108)\\t(90,160,\\fscx100\\fscy100)'],
+    ['bouncePop', '\\fscx92\\fscy92\\t(0,90,\\fscx108\\fscy108)\\t(90,160,\\fscx100\\fscy100)'],
+  ] as const)('moves only active words with the %s ASS treatment', (animation, motion) => {
+    const base = caption();
+    const compiled = compileTimelineToFiltergraph(project({
+      captions: [caption({ duration: 1.5, style: { ...base.style, animation } })],
+    }), {
+      sourceHasAudio: { '/uploads/a.mp4': false },
+      captionFormat: 'ass',
+    });
+    const events = compiled.captionFiles[0].text.split(/\r?\n/)
+      .filter((line) => line.startsWith('Dialogue:'));
+    const active = events.find((line) => line.toLowerCase().includes('{\\c&h0066e0ff}'));
+    const inactive = events.find((line) => !line.toLowerCase().includes('{\\c&h0066e0ff}'));
+
+    expect(active).toContain(motion);
+    expect(inactive).toBeDefined();
+    expect(inactive).not.toContain('\\move(');
+    expect(inactive).not.toContain('\\fscx92');
   });
 });

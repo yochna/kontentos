@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { detectShotBoundaries, type FrameDifferenceSample } from './magicShotAnalysis';
+import { detectShotBoundaries, magicShotSampleTimes, type FrameDifferenceSample } from './magicShotAnalysis';
 
 function samplesWithCuts(cuts: number[]): FrameDifferenceSample[] {
   return Array.from({ length: 49 }, (_, index) => {
@@ -7,6 +7,21 @@ function samplesWithCuts(cuts: number[]): FrameDifferenceSample[] {
     return { time, difference: cuts.includes(time) ? 0.3 : 0.02 };
   });
 }
+
+describe('magicShotSampleTimes', () => {
+  it('covers the span at quarter-second intervals without seeking to the exact end', () => {
+    expect(magicShotSampleTimes(4)).toEqual([0, 0.25, 0.5, 0.75, 1, 1.25, 1.5, 1.75, 2, 2.25, 2.5, 2.75, 3, 3.25, 3.5, 3.75]);
+  });
+
+  it('bounds long scans and rejects invalid durations', () => {
+    const times = magicShotSampleTimes(120);
+    expect(times).toHaveLength(180);
+    expect(times[0]).toBe(0);
+    expect(times.at(-1)).toBeCloseTo(119.333, 3);
+    expect(magicShotSampleTimes(0)).toEqual([]);
+    expect(magicShotSampleTimes(Number.NaN)).toEqual([]);
+  });
+});
 
 describe('detectShotBoundaries', () => {
   it('finds isolated hard cuts and ignores ordinary frame-to-frame motion', () => {

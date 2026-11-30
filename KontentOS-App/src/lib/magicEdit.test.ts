@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { TimedCue } from './captionFiles';
 import { buildMagicTimelineProject, MAGIC_FPS, MAGIC_HEIGHT, MAGIC_WIDTH } from './magicEdit';
 import { PRESS_STYLES, type PressPlan } from './press';
+import type { PressDirectorPlan } from './pressDirector';
 import type { SFXClip, TextClip, VideoClip } from './timeline';
 
 const plan: PressPlan = {
@@ -84,7 +85,7 @@ describe('buildMagicTimelineProject', () => {
     const animations = PRESS_STYLES.map((_, index) =>
       trackClips<TextClip>(build(index).project, 'text').find((clip) => clip.id.startsWith('magic_caption_'))!.style.animation
     );
-    expect(new Set(animations)).toEqual(new Set(['bannerPill', 'karaoke', 'fade', 'none']));
+    expect(new Set(animations)).toEqual(new Set(['bannerPill', 'kineticWave', 'karaoke', 'fade', 'none']));
   });
 
   it('uses different grades, transitions and restrained sound design without inventing footage', () => {
@@ -99,8 +100,8 @@ describe('buildMagicTimelineProject', () => {
     expect(trackClips<SFXClip>(documentary.project, 'sfx')).toEqual([]);
     const montageCaption = trackClips<TextClip>(montage.project, 'text').find((clip) => clip.id.startsWith('magic_caption_'))!;
     const hookCaption = trackClips<TextClip>(build(0).project, 'text').find((clip) => clip.id.startsWith('magic_caption_'))!;
-    expect(montageCaption.style.bannerPillColorHex).toBe('rgba(255,224,102,0.96)');
-    expect(montageCaption.style.activeWordColorHex).toBe('#111318');
+    expect(montageCaption.style.bannerPillColorHex).toBe('rgba(8,10,12,0.34)');
+    expect(montageCaption.style.activeWordColorHex).toBe('#FFE066');
     expect(hookCaption.style.bannerPillColorHex).not.toBe(montageCaption.style.bannerPillColorHex);
     expect(trackClips<VideoClip>(montage.project, 'video')[1].keyframes[0].scale).toBeGreaterThan(
       trackClips<VideoClip>(build(0).project, 'video')[1].keyframes[0].scale
@@ -118,7 +119,7 @@ describe('buildMagicTimelineProject', () => {
       const luminance = (channels[0] * 299 + channels[1] * 587 + channels[2] * 114) / 1000;
       expect(accent).not.toBe('#112233');
       expect(luminance).toBeGreaterThanOrEqual(145);
-      expect(caption.style.strokeWidth).toBeGreaterThanOrEqual(4);
+      expect(caption.style.strokeWidth).toBeGreaterThanOrEqual(3);
     }
     const minimal = trackClips<TextClip>(build(4).project, 'text').find((clip) => clip.id.startsWith('magic_caption_'))!;
     expect(minimal.style.strokeWidth).toBeGreaterThanOrEqual(3);
@@ -142,6 +143,57 @@ describe('buildMagicTimelineProject', () => {
       detectedBoundaries: [],
       burnCaptions: true,
     })).toThrow(/script the caption font cannot draw/);
+  });
+
+  it('turns a director plan into exact caption, punch, freeze and sound decisions', () => {
+    const director: PressDirectorPlan = {
+      version: 1,
+      rationale: 'Hold the proof, then hit the payoff.',
+      pace: 'balanced',
+      hookWord: 0,
+      payoffWord: 3,
+      cutWords: [2],
+      punchWords: [3],
+      freezeWords: [2],
+      transitions: [{ wordIndex: 2, type: 'glitch' }],
+      captionGroups: [[0, 1], [2, 3]],
+      sfx: [{ wordIndex: 1, asset: 'pop' }],
+      opening: 'straight',
+      ending: 'hold',
+    };
+    const { project, plan: edit } = buildMagicTimelineProject({
+      plan,
+      style: PRESS_STYLES[1],
+      cues: [{ start: 0, end: 4, text: 'One two three four' }],
+      detectedBoundaries: [],
+      burnCaptions: true,
+      director,
+    });
+    const captions = trackClips<TextClip>(project, 'text').filter((clip) => clip.id.startsWith('magic_caption_directed_'));
+    expect(captions.map((clip) => clip.content)).toEqual(['One two', 'three four']);
+    expect(captions.map((clip) => clip.startOnTimeline)).toEqual([0, 1.6]);
+    expect(captions[1].style.words).toEqual([
+      { word: 'three', start: 0, end: 1.333 },
+      { word: 'four', start: 1.333, end: 2.4 },
+    ]);
+    const videos = trackClips<VideoClip>(project, 'video');
+    expect(videos.find((clip) => clip.startOnTimeline === 1.6)?.transition?.type).toBe('glitch');
+    const punched = videos.find((clip) => clip.startOnTimeline <= 2.933 && clip.startOnTimeline + clip.duration > 2.933)!;
+    expect(punched.keyframes).toHaveLength(5);
+    expect(Math.max(...punched.keyframes.map((frame) => frame.scale))).toBeGreaterThanOrEqual(1.25);
+    const freezes = project.tracks.find((track) => track.id === 'track-broll')?.clips as VideoClip[];
+    expect(freezes).toHaveLength(1);
+    expect(freezes[0]).toMatchObject({
+      freezeFrame: true, startOnTimeline: 1.6, duration: 0.3, sourceStartOffset: 3.6,
+    });
+    expect(freezes[0].audioModifiers.volume).toBe(0);
+    expect(edit.freezes).toHaveLength(1);
+    expect(trackClips<SFXClip>(project, 'sfx')).toEqual([
+      expect.objectContaining({ sfxAssetId: 'pop', startOnTimeline: 0.8, duration: 0.18 }),
+    ]);
+    const text = trackClips<TextClip>(project, 'text');
+    expect(text.find((clip) => clip.id === 'magic_payoff')?.content).toBe('three four');
+    expect(text.some((clip) => clip.id === 'magic_intro_hook' || clip.id === 'magic_outro_brand')).toBe(false);
   });
 
   it('does not mutate the press plan, style or transcript', () => {

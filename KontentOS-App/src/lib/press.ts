@@ -12,11 +12,12 @@
  */
 
 import type { VisualLook } from './timeline';
+import type { PressDirectorResult } from './pressDirector';
 
 export type PressStyleId = 'hook' | 'montage' | 'explainer' | 'story' | 'documentary' | 'product';
 export type PressEditId = 'punch' | 'montage' | 'explain' | 'story' | 'documentary' | 'product';
-export type PressCaptionId = 'block' | 'sticker' | 'clean' | 'outline' | 'minimal';
-export type PressTransitionId = 'cut' | 'dip' | 'flash';
+export type PressCaptionId = 'block' | 'sticker' | 'clean' | 'outline' | 'minimal' | 'keyword' | 'editorial';
+export type PressTransitionId = 'cut' | 'dip' | 'flash' | 'whip' | 'glitch' | 'zoom';
 export type PressFramingId = 'punch' | 'alternate' | 'cinematic' | 'wide' | 'detail';
 
 export interface PressEditRecipe {
@@ -29,6 +30,10 @@ export interface PressEditRecipe {
   intro: 'hook' | 'title' | 'none';
   outro: 'brand' | 'title' | 'fade';
   motion: number;
+  transitionPalette: PressTransitionId[];
+  beatSync: number;
+  graphics: number;
+  freezeAccents: number;
 }
 
 export interface PressStyle {
@@ -55,73 +60,73 @@ export const PRESS_STYLES: PressStyle[] = [
     id: 'hook',
     label: 'Tight hook',
     icon: 'bolt',
-    note: 'Speech-timed punch cuts, hard cuts and oversized caption blocks.',
+    note: 'A sharp opening, phrase-timed punch cuts, zoom hits and keyword captions.',
     minSeconds: 18,
     maxSeconds: 34,
     slides: 4,
     tone: 'Editorial / direct',
     look: 'bold',
-    edit: { id: 'punch', minShotSeconds: 1.4, maxShotSeconds: 2.6, framing: 'punch', captions: 'block', transition: 'cut', intro: 'hook', outro: 'brand', motion: 0.055 },
+    edit: { id: 'punch', minShotSeconds: 1.4, maxShotSeconds: 2.6, framing: 'punch', captions: 'block', transition: 'cut', intro: 'hook', outro: 'brand', motion: 0.055, transitionPalette: ['cut', 'zoom'], beatSync: 0.8, graphics: 0.8, freezeAccents: 0 },
   },
   {
     id: 'montage',
     label: 'Montage',
     icon: 'movie',
-    note: 'Fast detected-shot cuts, alternating punch-ins, flash accents and a repeated hook.',
+    note: 'Detected-shot montage, onset-led cuts, whip hits, freezes and kinetic keyword type.',
     minSeconds: 14,
     maxSeconds: 26,
     slides: 4,
     tone: 'Energetic / visual',
     look: 'viral',
-    edit: { id: 'montage', minShotSeconds: 0.9, maxShotSeconds: 2, framing: 'punch', captions: 'sticker', transition: 'flash', intro: 'hook', outro: 'brand', motion: 0.12 },
+    edit: { id: 'montage', minShotSeconds: 0.9, maxShotSeconds: 2, framing: 'punch', captions: 'keyword', transition: 'flash', intro: 'hook', outro: 'brand', motion: 0.12, transitionPalette: ['flash', 'whip', 'glitch', 'zoom'], beatSync: 0.95, graphics: 1, freezeAccents: 2 },
   },
   {
     id: 'explainer',
     label: 'Explainer',
     icon: 'list_alt',
-    note: 'Phrase-timed framing changes, clean jump cuts and quiet, readable captions.',
+    note: 'Phrase-led jump cuts, detail reframes, clean word highlights and a clear close.',
     minSeconds: 30,
     maxSeconds: 52,
     slides: 6,
     tone: 'Helpful & Clear',
     look: 'clean',
-    edit: { id: 'explain', minShotSeconds: 2.4, maxShotSeconds: 4.2, framing: 'alternate', captions: 'clean', transition: 'cut', intro: 'none', outro: 'title', motion: 0.035 },
+    edit: { id: 'explain', minShotSeconds: 2.4, maxShotSeconds: 4.2, framing: 'alternate', captions: 'clean', transition: 'cut', intro: 'none', outro: 'title', motion: 0.035, transitionPalette: ['cut', 'zoom'], beatSync: 0.45, graphics: 0.4, freezeAccents: 0 },
   },
   {
     id: 'story',
     label: 'Story arc',
     icon: 'auto_stories',
-    note: 'Longer shots, slow pushes, dip-to-black scene changes and cinematic type.',
+    note: 'Longer visual beats, slow pushes, dip transitions, freeze accents and cinematic type.',
     minSeconds: 45,
     maxSeconds: 70,
     slides: 5,
     tone: 'Cinematic & Premium',
     look: 'cinematic',
-    edit: { id: 'story', minShotSeconds: 3.8, maxShotSeconds: 6.5, framing: 'cinematic', captions: 'outline', transition: 'dip', intro: 'title', outro: 'brand', motion: 0.075 },
+    edit: { id: 'story', minShotSeconds: 3.8, maxShotSeconds: 6.5, framing: 'cinematic', captions: 'outline', transition: 'dip', intro: 'title', outro: 'brand', motion: 0.075, transitionPalette: ['dip', 'zoom'], beatSync: 0.3, graphics: 0.6, freezeAccents: 1 },
   },
   {
     id: 'documentary',
     label: 'Documentary',
     icon: 'videocam',
-    note: 'Long observational shots, subtle pans, minimal captions and a restrained grade.',
+    note: 'Observational holds, subtle camera movement, restrained captions and natural sound.',
     minSeconds: 28,
     maxSeconds: 48,
     slides: 5,
     tone: 'Grounded / observational',
     look: 'original',
-    edit: { id: 'documentary', minShotSeconds: 4, maxShotSeconds: 8, framing: 'wide', captions: 'minimal', transition: 'cut', intro: 'none', outro: 'title', motion: 0.025 },
+    edit: { id: 'documentary', minShotSeconds: 4, maxShotSeconds: 8, framing: 'wide', captions: 'minimal', transition: 'cut', intro: 'none', outro: 'title', motion: 0.025, transitionPalette: ['cut', 'dip'], beatSync: 0.15, graphics: 0.2, freezeAccents: 0 },
   },
   {
     id: 'product',
     label: 'Product demo',
     icon: 'touch_app',
-    note: 'Detail crops, phrase-timed punch-ins, clean captions and a branded close.',
+    note: 'Detail-led demo cuts, proof-beat freezes, zoom punches and editorial captions.',
     minSeconds: 20,
     maxSeconds: 40,
     slides: 6,
     tone: 'Clear / demonstrative',
     look: 'warm',
-    edit: { id: 'product', minShotSeconds: 1.8, maxShotSeconds: 3.6, framing: 'detail', captions: 'clean', transition: 'cut', intro: 'hook', outro: 'brand', motion: 0.065 },
+    edit: { id: 'product', minShotSeconds: 1.8, maxShotSeconds: 3.6, framing: 'detail', captions: 'editorial', transition: 'cut', intro: 'hook', outro: 'brand', motion: 0.065, transitionPalette: ['cut', 'zoom', 'whip'], beatSync: 0.65, graphics: 0.9, freezeAccents: 2 },
   },
 ];
 
@@ -210,6 +215,7 @@ export interface PressPlan {
   /** Persisted edit direction; older presses predate these optional fields. */
   look?: VisualLook;
   edit?: PressEditId;
+  director?: PressDirectorResult;
 }
 
 export interface PressJob {

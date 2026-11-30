@@ -25,6 +25,7 @@ const RENDER_DEADLINE_MS = 10 * 60_000;
 const MAX_VIDEO_CLIPS = 80;
 const MAX_TEXT_CLIPS = 240;
 const MAX_SFX_CLIPS = 24;
+const MAX_FREEZE_CLIPS = 4;
 const MAX_WORDS_PER_CAPTION = 12;
 const MAX_CAPTION_WORDS = 1_600;
 const SFX_IDS = new Set(['pop', 'whoosh', 'chime', 'glitch', 'vine_boom', 'cash_register']);
@@ -32,7 +33,7 @@ const ANIMATIONS = new Set<CaptionAnimation>([
   'popIn', 'fade', 'kineticWave', 'karaoke', 'bouncePop', 'typewriter', 'neonPulse', 'bannerPill', 'none',
 ]);
 const EASINGS = new Set(['linear', 'easeIn', 'easeOut', 'easeInOut']);
-const TRANSITIONS = new Set(['none', 'flash', 'fade', 'fadeblack']);
+const TRANSITIONS = new Set(['none', 'flash', 'fade', 'fadeblack', 'whip', 'glitch', 'zoom']);
 const LOOKS = new Set<VisualLook>(['original', 'viral', 'clean', 'cinematic', 'bold', 'warm']);
 const TIME_EPSILON = 0.003;
 
@@ -235,7 +236,8 @@ export function sanitizeMagicProject(input: {
     !LOOKS.has(input.look)
   ) return null;
   const tracks = project.tracks.map(object).filter((track): track is JsonObject => !!track);
-  const videoTrack = tracks.find((track) => track.type === 'video');
+  const videoTrack = tracks.find((track) => track.type === 'video' && track.id !== 'track-broll');
+  const brollTrack = tracks.find((track) => track.id === 'track-broll' && track.type === 'video');
   const textTrack = tracks.find((track) => track.type === 'text');
   const sfxTrack = tracks.find((track) => track.type === 'sfx');
   if (!videoTrack || !Array.isArray(videoTrack.clips) || videoTrack.clips.length === 0 || videoTrack.clips.length > MAX_VIDEO_CLIPS) return null;
@@ -272,6 +274,22 @@ export function sanitizeMagicProject(input: {
     sfxClips.push(clip);
   }
 
+  const freezeValues = brollTrack && Array.isArray(brollTrack.clips) ? brollTrack.clips : [];
+  if (freezeValues.length > MAX_FREEZE_CLIPS) return null;
+  const freezeClips: VideoClip[] = [];
+  for (const [index, value] of freezeValues.entries()) {
+    const raw = object(value);
+    const clip = cleanVideoClip(value, input.duration, index, input.sourceVideoId, input.sourceUrl, input.sourceSpan);
+    if (!clip || raw?.freezeFrame !== true) return null;
+    freezeClips.push({
+      ...clip,
+      id: `magic_freeze_${index}`,
+      name: 'Freeze accent',
+      freezeFrame: true,
+      audioModifiers: { pitchShiftCents: 0, volume: 0, fadeInSec: 0, fadeOutSec: 0 },
+    });
+  }
+
   const now = new Date().toISOString();
   const cleanTrack = (id: string, type: TimelineTrack['type'], clips: TimelineTrack['clips'], zIndex: number): TimelineTrack => ({
     id,
@@ -301,6 +319,7 @@ export function sanitizeMagicProject(input: {
       cleanTrack('track-text', 'text', textClips, 30),
       cleanTrack('track-sfx', 'sfx', sfxClips, 20),
       cleanTrack('track-video', 'video', videoClips, 10),
+      cleanTrack('track-broll', 'video', freezeClips, 15),
     ],
   };
 }
@@ -397,7 +416,7 @@ export async function renderMagicTimeline(input: NativeMagicRenderInput): Promis
       '-map', compiled.outputAudioLabel,
       '-t', compiled.totalDuration.toFixed(3),
       '-c:v', 'libx264', '-preset', 'veryfast', '-threads', '1', '-pix_fmt', 'yuv420p', '-crf', '20',
-      '-c:a', 'aac', '-b:a', '192k', '-movflags', '+faststart', '-avoid_negative_ts', 'make_zero',
+      '-c:a', 'aac', '-b:a', '192k', '-movflags', '+faststart', '-avoid_negative_ts', 'disabled',
       '-y', input.outputPath,
     ];
 

@@ -2,12 +2,13 @@ import { Schema, type Model } from 'mongoose';
 import fs from 'fs';
 import path from 'path';
 import { localDataDir, mongoConnectionForNewEntities, storageProvider } from './db.js';
-import { pressSteps, type PressBundle, type PressJob, type PressStep } from '../src/lib/press.js';
+import { pressSteps, type PressBundle, type PressJob, type PressPlan, type PressStep } from '../src/lib/press.js';
 
 export interface PressProgress {
   steps?: Pick<PressStep, 'id' | 'state' | 'detail'>[];
   bundle?: Partial<PressBundle>;
   renderVideoId?: string;
+  director?: NonNullable<PressPlan['director']>;
 }
 
 const bundleDefaults = {
@@ -285,6 +286,9 @@ export async function patchJob(
             },
           } : {}),
           ...(changes.renderVideoId ? { renderVideoId: changes.renderVideoId } : {}),
+          ...(changes.director ? {
+            plan: { $mergeObjects: ['$plan', { director: { $literal: changes.director } }] },
+          } : {}),
         },
       },
       {
@@ -337,6 +341,7 @@ export async function patchJob(
       };
     }
     if (changes.renderVideoId) job.renderVideoId = changes.renderVideoId;
+    if (changes.director) job.plan = { ...job.plan, director: changes.director };
     const reel = job.steps.find((step) => step.id === 'reel');
     job.status = pressStatus(job.steps);
     job.error = reel?.state === 'failed' ? reel.detail : '';

@@ -33,6 +33,7 @@ import { makeZip, type ZipEntry } from '@/lib/zip';
 import { canBurn } from '@/lib/burnCaptions';
 import { TOUR_SAMPLE_KEY } from '@/lib/tour';
 import { spanCues } from '@/lib/captionFiles';
+import { pressDirectorByline } from '@/lib/pressDirector';
 import { Switch } from '@/components/ui/switch';
 
 /**
@@ -52,6 +53,7 @@ import { Switch } from '@/components/ui/switch';
 const POLL_MS = 1_200;
 const MAX_POLLS = 600;
 const SERVER_WAIT_MS = 11 * 60_000;
+const DIRECTOR_RECOVERY_MS = 40_000;
 
 const STEP_ICONS: Record<PressStep['id'], string> = {
   reel: 'movie',
@@ -200,6 +202,8 @@ export default function Press() {
   // which is memoized and must not be rebuilt every time the switch moves.
   const [burnCaptions, setBurnCaptions] = useState(true);
   const burnRef = useRef(true);
+  const [aiDirector, setAiDirector] = useState(false);
+  const aiDirectorRef = useRef(false);
   const [burnedIn, setBurnedIn] = useState<string | null>(null);
   const [encode, setEncode] = useState<CutProgress | null>(null);
   const [reelPct, setReelPct] = useState<number | null>(null);
@@ -404,6 +408,74 @@ export default function Press() {
           title: pressed.sourceTitle,
           signal: controller.signal,
           onProgress: setEncode,
+          onDirector: aiDirectorRef.current || pressed.plan.director
+            ? async ({ frames, boundaries, audioPeaks }) => {
+                const remember = (next: PressJob) => setJob((current) =>
+                  current && current.id === next.id && current.updatedAt > next.updatedAt ? current : next
+                );
+                const fallbackNote = (message: string) => setNote((current) => current
+                  ? { ...current, text: `${current.text} ${message}` }
+                  : { kind: 'info', text: message });
+                if (pressed.plan.director) {
+                  const saved = pressed.plan.director;
+                  if (saved.status === 'fallback') fallbackNote(saved.reason || 'The AI director was unavailable; local edit direction is being used.');
+                  return saved.plan;
+                }
+                const deadline = Date.now() + DIRECTOR_RECOVERY_MS;
+                const directorController = new AbortController();
+                const abortDirector = () => directorController.abort();
+                controller.signal.addEventListener('abort', abortDirector, { once: true });
+                const directorTimeout = window.setTimeout(abortDirector, DIRECTOR_RECOVERY_MS);
+                try {
+                  const directed = await api.directPress(pressed.id, {
+                    frames,
+                    detectedBoundaries: boundaries,
+                    audioPeaks,
+                    model: copyModel(),
+                  }, directorController.signal);
+                  if (controller.signal.aborted) return null;
+                  remember(directed);
+                  const result = directed.plan.director;
+                  if (result?.status === 'fallback') fallbackNote(result.reason || 'The AI director was unavailable; local edit direction is being used.');
+                  return result?.plan ?? null;
+                } catch (err) {
+                  if (controller.signal.aborted) return null;
+                  const status = (err as Error & { status?: number }).status;
+                  if (status !== undefined && status !== 409 && status !== 429 && status < 500) throw err;
+                  if (status !== undefined) {
+                    fallbackNote(`${err instanceof Error ? err.message : 'The AI director is unavailable.'} Local edit direction will be used.`);
+                    return null;
+                  }
+
+                  do {
+                    let fresh: PressJob | null;
+                    try {
+                      fresh = await api.getPress(pressed.id, controller.signal);
+                    } catch {
+                      if (controller.signal.aborted) return null;
+                      throw new Error('The AI director response could not be confirmed. Reopen this press before trying another encode.');
+                    }
+                    if (!fresh) throw new Error('This press could not be read while the AI director was finishing.');
+                    remember(fresh);
+                    const recovered = fresh.plan.director;
+                    if (recovered) {
+                      if (recovered.status === 'fallback') fallbackNote(recovered.reason || 'The AI director was unavailable; local edit direction is being used.');
+                      return recovered.plan;
+                    }
+                    const reel = fresh.steps.find((step) => step.id === 'reel');
+                    if (fresh.bundle?.clipVideoId || reel?.state === 'running') return null;
+                    if (Date.now() >= deadline) break;
+                    await new Promise<void>((resolve) => window.setTimeout(resolve, Math.min(POLL_MS, deadline - Date.now())));
+                    controller.signal.throwIfAborted();
+                  } while (Date.now() < deadline);
+                  fallbackNote('The AI director did not answer in time. Local edit direction will be used.');
+                  return null;
+                } finally {
+                  window.clearTimeout(directorTimeout);
+                  controller.signal.removeEventListener('abort', abortDirector);
+                }
+              }
+            : undefined,
         });
         controller.signal.throwIfAborted();
         if (prepared.analysisNote) {
@@ -991,6 +1063,23 @@ export default function Press() {
           {/* Step 3 — the one button */}
           <Card data-tour="press-go" className="p-5">
             <StepLabel n={3} title="Press it" />
+            <label className="mb-3 flex cursor-pointer items-start gap-3" htmlFor="press-ai-director">
+              <Switch
+                id="press-ai-director"
+                checked={aiDirector}
+                onCheckedChange={(on) => {
+                  setAiDirector(on);
+                  aiDirectorRef.current = on;
+                }}
+                disabled={pressing}
+              />
+              <span className="min-w-0 text-[12.5px] text-ink">
+                <span className="font-semibold">Let AI direct the edit</span>
+                <span className="block text-[11.5px] text-ink-muted">
+                  Uses the take’s real words, sampled frames, detected cuts and measured sound peaks to choose shot rhythm, punches, freezes, caption groups and accents. If it cannot answer, the press says so and uses local direction.
+                </span>
+              </span>
+            </label>
             <label className="mb-3 flex cursor-pointer items-start gap-3" htmlFor="press-burn-captions">
               <Switch
                 id="press-burn-captions"
@@ -1108,10 +1197,16 @@ export default function Press() {
             )}
 
             {job && (
-              <p className="mt-4 border-t border-line pt-3 text-[12px] leading-relaxed text-ink-muted">
-                Directing {Math.max(0, job.plan.span.end - job.plan.span.start).toFixed(1)}s of footage for {job.plan.targetAspect}
-                {pressStyle(job.styleId)?.label ? ` with the ${pressStyle(job.styleId)?.label} edit` : ''}.
-              </p>
+              <div className="mt-4 border-t border-line pt-3 text-[12px] leading-relaxed text-ink-muted">
+                <p>
+                  Directing {Math.max(0, job.plan.span.end - job.plan.span.start).toFixed(1)}s of footage for {job.plan.targetAspect}
+                  {pressStyle(job.styleId)?.label ? ` with the ${pressStyle(job.styleId)?.label} edit` : ''}.
+                </p>
+                <p className="mt-1 text-[11px] text-ink-dim">{pressDirectorByline(job.plan.director)}.</p>
+                {job.plan.director?.plan?.rationale && (
+                  <p className="mt-1 text-[11.5px] text-ink-muted">{job.plan.director.plan.rationale}</p>
+                )}
+              </div>
             )}
           </Card>
         </div>

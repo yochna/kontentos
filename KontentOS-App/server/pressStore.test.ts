@@ -93,6 +93,24 @@ describe('atomic Press progress in the real local store', () => {
     expect(finished?.bundle).toEqual({ ...second?.bundle, title: 'Revised title' });
   });
 
+  it('persists director provenance without losing the plan or parallel writing', async () => {
+    const store = await import('./pressStore.js');
+    const job = await store.createJob(input);
+    const director: PressProgress['director'] = {
+      status: 'engine', modelUsed: 'test-model', rationale: 'Proof, then payoff.',
+      plan: null, createdAt: '2026-11-30T00:00:00.000',
+    };
+    const [, directed] = await Promise.all([
+      store.patchJob(input.userId, job.id, { bundle: { title: 'A real title' } }),
+      store.patchJob(input.userId, job.id, { director }),
+    ]);
+
+    expect(directed?.plan).toEqual({ ...input.plan, director });
+    expect(directed?.bundle).toMatchObject({ title: 'A real title', duration: 30, span: input.plan.span });
+    expect(await store.patchJob('other-owner', job.id, { director })).toBeNull();
+    expect(await store.getJob(input.userId, job.id)).toEqual(directed);
+  });
+
   it('does not patch another owner or recreate a deleted job', async () => {
     const store = await import('./pressStore.js');
     const job = await store.createJob(input);
@@ -119,6 +137,10 @@ describe('Mongo Press update shape', () => {
       steps: [{ id: 'reel', state: 'failed', detail: '$literal error' }],
       bundle: { title: '$literal title', deck: { slides: [], socialCaption: '$literal caption', modelUsed: 'test' } },
       renderVideoId: 'vid_render_1',
+      director: {
+        status: 'fallback', modelUsed: 'local', rationale: '$literal rationale',
+        plan: null, reason: '$literal reason', createdAt: '2026-11-30T00:00:00.000',
+      },
     };
 
     expect(await store.patchJob(input.userId, 'press-id', changes)).toEqual({ id: 'press-id', userId: input.userId });
@@ -146,6 +168,9 @@ describe('Mongo Press update shape', () => {
       { $literal: changes.bundle },
     ]);
     expect(pipeline[0].$set.renderVideoId).toBe('vid_render_1');
+    expect(pipeline[0].$set.plan).toEqual({
+      $mergeObjects: ['$plan', { director: { $literal: changes.director } }],
+    });
     const reel = { $arrayElemAt: [{ $filter: { input: '$steps', cond: { $eq: ['$$this.id', 'reel'] } } }, 0] };
     const failed = { $eq: ['$$reel.state', 'failed'] };
     expect(pipeline[1].$set.status).toEqual({

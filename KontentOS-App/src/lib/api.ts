@@ -13,6 +13,7 @@ import type {
 } from './types';
 import type { EditPreset, TimelineProject, VisualLook, WordTimestamp } from './timeline';
 import type { PressJob, PressStyleId } from './press';
+import type { PressDirectorObservation } from './pressDirector';
 import { assertUploadableFile } from './uploadFile';
 
 export interface AutoEditStats {
@@ -916,6 +917,23 @@ Respond ONLY with pure JSON matching this exact structure:
   async getPress(id: string, signal?: AbortSignal): Promise<PressJob | null> {
     const d = await json<{ data: PressJob | null }>(await fetch(`/api/press/${id}`, { signal }));
     return d.data ?? null;
+  },
+
+  async directPress(id: string, input: {
+    frames: PressDirectorObservation[];
+    detectedBoundaries: number[];
+    audioPeaks: number[];
+    model?: string;
+  }, signal?: AbortSignal): Promise<PressJob> {
+    const d = await json<{ data: PressJob }>(
+      await fetch(`/api/press/${id}/director`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(input),
+        signal,
+      }),
+    );
+    return d.data;
   },
 
   async renderPress(id: string, input: { project: TimelineProject; detectedBoundaries: number[] }): Promise<{

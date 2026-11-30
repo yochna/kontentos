@@ -228,11 +228,21 @@ function buildAssCaptionOverlay(
     });
     const canHighlight = cueIndex < MAX_HIGHLIGHT_CUES && cleanWords.length > 0 &&
       style?.animation !== 'none' && primaryColor.toLowerCase() !== activeColor.toLowerCase();
-    const addEvent = (lineIndex: number, start: number, end: number, text: string) => {
+    const addEvent = (lineIndex: number, start: number, end: number, text: string, active = false) => {
       const from = clamp(start, cueStart, cueEnd);
       const to = clamp(end, cueStart, cueEnd);
       if (to <= from) return;
-      const tags = `{\\an8\\pos(${Math.round(width / 2)},${firstLineTop + lineIndex * lineHeight})${style?.animation === 'fade' ? '\\fad(120,120)' : ''}}`;
+      const x = Math.round(width / 2);
+      const y = firstLineTop + lineIndex * lineHeight;
+      const animation = style?.animation || 'fade';
+      const motion = active && animation === 'kineticWave'
+        ? `\\move(${x},${y - 12},${x},${y},0,90)`
+        : active && (animation === 'popIn' || animation === 'bouncePop')
+          ? `\\fscx92\\fscy92\\t(0,90,\\fscx108\\fscy108)\\t(90,160,\\fscx100\\fscy100)`
+          : animation === 'fade' || animation === 'bannerPill' || animation === 'typewriter'
+            ? '\\fad(90,90)'
+            : '';
+      const tags = `{\\an8\\pos(${x},${y})${motion}}`;
       events.push(`Dialogue: 0,${assTimestamp(from)},${assTimestamp(to)},${styleName},,0,0,0,,${tags}${text}`);
     };
 
@@ -252,7 +262,7 @@ function buildAssCaptionOverlay(
           ? `{\\c${active}}${assText(item.word)}{\\c${primary}}`
           : assText(item.word)
         ).join(' ');
-        addEvent(lineIndex, start, end, text);
+        addEvent(lineIndex, start, end, text, true);
         cursor = Math.max(cursor, end);
       });
       if (cursor < cueEnd - 0.005) addEvent(lineIndex, cursor, cueEnd, assText(placement.line));
@@ -714,22 +724,46 @@ export function compileTimelineToFiltergraph(
     segments.push({ video: '[v_tail]', audio: '[a_tail]', duration });
   }
 
-  // 2. Flash and dip transitions happen inside the two shots beside the cut. Unlike xfade, they
-  // do not overlap source time and silently shorten the creator's declared timeline.
+  // 2. Transitions happen inside the two shots beside the cut. Unlike xfade, they do not overlap
+  // source time and silently shorten the creator's declared timeline.
   segments.forEach((segment, index) => {
     const effects: string[] = [];
-    const addFade = (transition: ClipTransition | undefined, outgoing: boolean, neighborDuration: number) => {
+    const addTransition = (transition: ClipTransition | undefined, outgoing: boolean, neighborDuration: number) => {
       if (!transition || transition.type === 'none' || transition.type === 'wipeleft') return;
-      const color = transition.type === 'flash' ? 'white' : 'black';
       const length = clamp(transition.durationSec || 0.2, 0.08, Math.min(0.45, segment.duration / 3, neighborDuration / 3));
       const half = length / 2;
-      effects.push(outgoing
-        ? `fade=t=out:st=${seconds(segment.duration - half)}:d=${seconds(half)}:color=${color}`
-        : `fade=t=in:st=0:d=${seconds(half)}:color=${color}`);
+      if (transition.type === 'flash' || transition.type === 'fadeblack' || transition.type === 'fade') {
+        const color = transition.type === 'flash' ? 'white' : 'black';
+        effects.push(outgoing
+          ? `fade=t=out:st=${seconds(segment.duration - half)}:d=${seconds(half)}:color=${color}`
+          : `fade=t=in:st=0:d=${seconds(half)}:color=${color}`);
+        return;
+      }
+      // zoompan exposes the output frame number as on, not the timeline variable t.
+      const phase = outgoing
+        ? `min(max((on/${fps}-${seconds(segment.duration - half)})/${seconds(half)},0),1)`
+        : `min(max(on/${fps}/${seconds(half)},0),1)`;
+      const enable = outgoing
+        ? `between(t,${seconds(segment.duration - half)},${seconds(segment.duration)})`
+        : `between(t,0,${seconds(half)})`;
+      if (transition.type === 'zoom') {
+        effects.push(`zoompan=z='1+0.160*${phase}':x='iw/2-iw/zoom/2':y='ih/2-ih/zoom/2':d=1:s=${targetWidth}x${targetHeight}:fps=${fps}`);
+      } else if (transition.type === 'whip') {
+        const travel = outgoing ? phase : `(1-${phase})`;
+        effects.push(
+          `zoompan=z='1.14':x='(iw-iw/zoom)*${travel}':y='ih/2-ih/zoom/2':d=1:s=${targetWidth}x${targetHeight}:fps=${fps}`,
+          `gblur=sigma=7:enable='${enable}'`
+        );
+      } else if (transition.type === 'glitch') {
+        effects.push(
+          `rgbashift=rh=9:bh=-9:enable='${enable}'`,
+          `noise=alls=16:allf=t+u:enable='${enable}'`
+        );
+      }
     };
-    addFade(segment.transitionIn, false, segment.duration);
+    addTransition(segment.transitionIn, false, segment.duration);
     const next = segments[index + 1];
-    if (next) addFade(next.transitionIn, true, next.duration);
+    if (next) addTransition(next.transitionIn, true, next.duration);
     if (!effects.length) return;
     const ready = `[v_ready_${index}]`;
     filterSteps.push(`${segment.video}${effects.join(',')}${ready}`);
@@ -761,9 +795,21 @@ export function compileTimelineToFiltergraph(
     const sourceStart = Math.max(0, clip.sourceStartOffset);
     const bLabel = `v_broll_${index}`;
     const outLabel = `v_broll_out_${index}`;
+    const hold = clip.freezeFrame
+      ? `trim=start=${seconds(sourceStart)}:end_frame=1,setpts=PTS-STARTPTS,tpad=stop_mode=clone:stop_duration=${bDuration},trim=duration=${bDuration}`
+      : `trim=start=${seconds(sourceStart)}:duration=${bDuration},setpts=PTS-STARTPTS`;
+    const first = clip.keyframes?.[0];
+    const last = clip.keyframes?.[clip.keyframes.length - 1];
+    const framing = clip.freezeFrame && first && last
+      ? fitFrame(
+          { scale: first.scale, position: first.position, easing: 'linear' },
+          { scale: last.scale, position: last.position, easing: 'linear' },
+          end - start
+        )
+      : fitFrame();
     filterSteps.push(
-      `[${inputIndex}:v:0]trim=start=${seconds(sourceStart)}:duration=${bDuration},setpts=PTS-STARTPTS+${bStart}/TB,${fitFrame()}[${bLabel}]`,
-      `${currentVideoOut}[${bLabel}]overlay=enable='between(t,${bStart},${bEnd})':shortest=0[${outLabel}]`
+      `[${inputIndex}:v:0]${hold},${framing},setpts=PTS-STARTPTS+${bStart}/TB[${bLabel}]`,
+      `${currentVideoOut}[${bLabel}]overlay=enable='gte(t,${bStart})*lt(t,${bEnd})':shortest=0[${outLabel}]`
     );
     currentVideoOut = `[${outLabel}]`;
   });

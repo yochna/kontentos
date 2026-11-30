@@ -8,6 +8,8 @@ import { clipIdForFile } from '../mediaAccess.js';
 import * as store from '../pressStore.js';
 import { hasCutEngine } from '../mediaCut.js';
 import { newMagicRenderId, renderMagicTimeline, sanitizeMagicProject } from '../magicRender.js';
+import { directPressEdit } from '../pressDirector.js';
+import { pressDirectorWords, type PressDirectorObservation } from '../../src/lib/pressDirector.js';
 import { buildRepurposeJob, findMoments, scoreMoment, type Moment, type TranscriptSegment } from '../repurposeEngine.js';
 import { generateDeck } from './staticCardAi.js';
 import { deckFromTranscript } from '../transcriptDeck.js';
@@ -42,6 +44,14 @@ const renderPressLimiter = rateLimit({
   standardHeaders: 'draft-7',
   legacyHeaders: false,
   message: { error: 'The server has enough renders running. Wait a few minutes before trying another.' },
+});
+
+const directorPressLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  limit: 10,
+  standardHeaders: 'draft-7',
+  legacyHeaders: false,
+  message: { error: 'The AI director needs a few minutes before another pass.' },
 });
 
 const MAGIC_FONT_PATH = path.join(process.cwd(), 'public', 'fonts', 'font.ttf');
@@ -582,6 +592,85 @@ async function runMagicRender(input: {
     magicRenders.delete(input.job.id);
   }
 }
+
+router.post('/:id/director', directorPressLimiter, async (req, res) => {
+  try {
+    const stored = await store.getJob(req.userId, req.params.id);
+    if (!stored) return res.status(404).json({ error: 'Press not found.' });
+    const job = await reconcileInterruptedRender(stored);
+    if (job.bundle?.clipVideoId) return res.status(409).json({ error: 'This press already has its reel.' });
+    if (magicRenders.has(job.id)) return res.status(409).json({ error: 'The server is already rendering this press.' });
+    if (mutatingMagicRenders.has(job.id) || reconcilingRenders.has(job.id)) {
+      return res.status(409).json({ error: 'This press is already being prepared or recovered. Try again in a moment.' });
+    }
+    mutatingMagicRenders.add(job.id);
+    try {
+      const style = pressStyle(job.styleId);
+      if (!style) return res.status(422).json({ error: 'This press uses an edit style that is no longer available.' });
+      const source = await db.getVideo(job.sourceVideoId, req.userId);
+      if (!source) return res.status(404).json({ error: 'The recording this press came from is not in your vault.' });
+      if (source.status !== 'ready') return res.status(409).json({ error: 'The source recording is not ready to direct.' });
+      if (source.media_available === false || !String(source.file_url || '').startsWith('/uploads/')) {
+        return res.status(410).json({ error: 'The source recording has no file on this server. Re-upload it before pressing.' });
+      }
+      if (!sourceFileMatchesRow(source)) {
+        return res.status(422).json({ error: 'The source recording no longer matches its vault row. Re-upload it before pressing.' });
+      }
+      if (Number(source.duration) > 0 && job.plan.span.end > Number(source.duration) + 0.1) {
+        return res.status(422).json({ error: 'The source recording is shorter than this press span. Re-upload or transcribe it again.' });
+      }
+      const subtitles = await db.getSubtitles(job.sourceVideoId, req.userId);
+      const cues = spanCues(subtitles?.segments || [], job.plan.span.start, job.plan.span.end);
+      const words = pressDirectorWords(cues);
+      if (!words.length) return res.status(422).json({ error: 'This press has no timed words for the director to use.' });
+      if (words.length > 1_200) return res.status(422).json({ error: 'This span has too much speech for one directed pass. Choose a shorter take.' });
+
+      const times = (value: unknown): number[] => Array.isArray(value)
+        ? value.filter((entry): entry is number =>
+            typeof entry === 'number' && Number.isFinite(entry) && entry > 0 && entry < job.plan.duration
+          ).slice(0, 80)
+        : [];
+      const frames: PressDirectorObservation[] = Array.isArray(req.body?.frames)
+        ? req.body.frames.slice(0, 6).flatMap((value: unknown) => {
+            if (!value || typeof value !== 'object' || Array.isArray(value)) return [];
+            const frame = value as Record<string, unknown>;
+            const timeSec = Number(frame.timeSec);
+            const dataUrl = String(frame.dataUrl || '').slice(0, 950_000);
+            if (!Number.isFinite(timeSec) || timeSec < 0 || timeSec > job.plan.duration || !/^data:image\/(?:jpeg|jpg|png|webp);base64,/.test(dataUrl)) return [];
+            return [{
+              timeSec,
+              dataUrl,
+              ...(Number.isFinite(Number(frame.changeScore)) ? { changeScore: Number(frame.changeScore) } : {}),
+              ...(Number.isFinite(Number(frame.brightness)) ? { brightness: Number(frame.brightness) } : {}),
+            }];
+          })
+        : [];
+      const result = await directPressEdit({
+        words,
+        style,
+        duration: job.plan.duration,
+        detectedBoundaries: times(req.body?.detectedBoundaries),
+        audioPeaks: times(req.body?.audioPeaks),
+        frames,
+        preferredModel: text(req.body?.model, 80) || undefined,
+      });
+
+      const current = await store.getJob(req.userId, job.id);
+      if (!current) return res.status(404).json({ error: 'Press not found.' });
+      if (current.bundle?.clipVideoId) return res.status(409).json({ error: 'This press already has its reel.' });
+      if (current.renderVideoId !== job.renderVideoId || current.steps.find((step) => step.id === 'reel')?.state !== job.steps.find((step) => step.id === 'reel')?.state) {
+        return res.status(409).json({ error: 'This press changed while the director was thinking. Read it again and retry.' });
+      }
+      const updated = await store.patchJob(req.userId, job.id, { director: result });
+      if (!updated) return res.status(404).json({ error: 'Press not found.' });
+      res.json({ success: true, data: updated });
+    } finally {
+      mutatingMagicRenders.delete(job.id);
+    }
+  } catch (err: any) {
+    res.status(500).json({ error: safeMessage(err, 'Failed to direct this press.') });
+  }
+});
 
 router.post('/:id/render', renderPressLimiter, async (req, res) => {
   try {

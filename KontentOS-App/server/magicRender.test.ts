@@ -83,6 +83,7 @@ function sanitize(project: unknown = rawProject()) {
 }
 
 const videoClips = (project: any): any[] => project.tracks.find((track: any) => track.type === 'video').clips;
+const brollClips = (project: any): any[] => project.tracks.find((track: any) => track.id === 'track-broll').clips;
 const textClips = (project: any): any[] => project.tracks.find((track: any) => track.type === 'text').clips;
 const sfxClips = (project: any): any[] => project.tracks.find((track: any) => track.type === 'sfx').clips;
 
@@ -95,7 +96,8 @@ describe('Magic edit sanitizer', () => {
       visualLook: 'bold', totalDuration: 1.2,
     });
     expect(clean?.globalAudioTracks).toEqual({ bgmVolume: 0, duckingEnabled: false });
-    expect(clean?.tracks.map((track) => track.type)).toEqual(['text', 'sfx', 'video']);
+    expect(clean?.tracks.map((track) => track.type)).toEqual(['text', 'sfx', 'video', 'video']);
+    expect(clean?.tracks.find((track) => track.id === 'track-broll')?.clips).toEqual([]);
     expect(clean?.tracks.every((track) => !track.isMuted && !track.isLocked)).toBe(true);
     const videos = clean?.tracks.find((track) => track.type === 'video')?.clips ?? [];
     expect(videos).toHaveLength(2);
@@ -105,6 +107,54 @@ describe('Magic edit sanitizer', () => {
       });
     }
     expect(videos[1]).toMatchObject({ startOnTimeline: 0.6, sourceStartOffset: 0.6 });
+  });
+
+  it.each(['whip', 'glitch', 'zoom'] as const)('accepts the bounded %s transition', (type) => {
+    const project = rawProject();
+    videoClips(project)[1].transition = { type, durationSec: 0.24 };
+    const clean = sanitize(project);
+    expect(clean).not.toBeNull();
+    expect(videoClips(clean)[1].transition).toEqual({ type, durationSec: 0.24 });
+  });
+
+  it('accepts only same-source, muted freeze overlays on the separate track', () => {
+    const project = rawProject();
+    project.tracks.push({
+      id: 'track-broll', name: 'Freeze accents', type: 'video', isMuted: false, isLocked: false, zIndex: 15,
+      clips: [{
+        id: 'freeze', name: 'Freeze accent', type: 'video', sourceFileId: 'vid_foreign', sourceUrl: '/uploads/foreign.mp4',
+        speedMultiplier: 4, startOnTimeline: 0.2, duration: 0.3, sourceStartOffset: 0.2,
+        keyframes: [
+          { timeOffset: 0, scale: 1.2, position: { x: 0, y: 0 }, easing: 'linear' },
+          { timeOffset: 0.3, scale: 1.2, position: { x: 0, y: 0 }, easing: 'linear' },
+        ],
+        audioModifiers: { pitchShiftCents: 0, volume: 1, fadeInSec: 0, fadeOutSec: 0 },
+        freezeFrame: true,
+      }],
+    });
+    const clean = sanitize(project);
+    expect(clean).not.toBeNull();
+    expect(brollClips(clean)).toHaveLength(1);
+    expect(brollClips(clean)[0]).toMatchObject({
+      sourceFileId: BASE.sourceVideoId, sourceUrl: BASE.sourceUrl, speedMultiplier: 1,
+      freezeFrame: true, startOnTimeline: 0.2, duration: 0.3, sourceStartOffset: 0.2,
+      audioModifiers: { volume: 0 },
+    });
+  });
+
+  it('refuses a B-roll clip that is not explicitly a freeze', () => {
+    const project = rawProject();
+    project.tracks.push({
+      id: 'track-broll', name: 'B-roll', type: 'video', isMuted: false, isLocked: false, zIndex: 15,
+      clips: [{
+        ...videoClips(project)[0], startOnTimeline: 0.2, duration: 0.3, sourceStartOffset: 0.2,
+        keyframes: [
+          { timeOffset: 0, scale: 1, position: { x: 0, y: 0 }, easing: 'linear' },
+          { timeOffset: 0.3, scale: 1, position: { x: 0, y: 0 }, easing: 'linear' },
+        ],
+      }],
+    });
+    expect(sanitize(project)).toBeNull();
   });
 
   it.each([
@@ -219,5 +269,89 @@ describeWithFfmpeg('native Magic renderer', () => {
     const inspected = spawnSync('ffmpeg', ['-hide_banner', '-i', outputPath], { encoding: 'utf8' });
     expect(inspected.stderr).toContain('720x1280');
     expect(inspected.stderr).toMatch(/Audio: aac/);
+  });
+
+  it.each(['whip', 'glitch', 'zoom'] as const)('renders the native %s transition with captions intact', async (type) => {
+    const sourcePath = path.join(scratch, `source-${type}.mp4`);
+    const outputPath = path.join(scratch, `reel-${type}.mp4`);
+    const source = spawnSync('ffmpeg', [
+      '-hide_banner', '-loglevel', 'error', '-f', 'lavfi',
+      '-i', 'testsrc2=size=320x240:rate=15', '-t', '1.2',
+      '-c:v', 'libx264', '-preset', 'ultrafast', '-pix_fmt', 'yuv420p', '-y', sourcePath,
+    ], { encoding: 'utf8' });
+    expect(source.status, source.stderr).toBe(0);
+    const raw = rawProject();
+    videoClips(raw)[1].transition = { type, durationSec: 0.24 };
+    const project = sanitize(raw);
+    expect(project).not.toBeNull();
+    if (!project) throw new Error('the transition fixture was refused');
+
+    const rendered = await renderMagicTimeline({
+      sourcePath,
+      outputPath,
+      fontPath: path.resolve(process.cwd(), 'public/fonts/font.ttf'),
+      project,
+    });
+
+    expect(rendered.bytes).toBeGreaterThan(1000);
+    const inspected = spawnSync('ffmpeg', ['-hide_banner', '-i', outputPath], { encoding: 'utf8' });
+    expect(inspected.stderr).toContain('720x1280');
+    expect(inspected.stderr).toMatch(/Audio: aac/);
+  });
+
+  it('renders a freeze accent as a real held frame on the timeline', async () => {
+    const sourcePath = path.join(scratch, 'source-freeze.mp4');
+    const outputPath = path.join(scratch, 'reel-freeze.mp4');
+    const source = spawnSync('ffmpeg', [
+      '-hide_banner', '-loglevel', 'error', '-f', 'lavfi',
+      '-i', 'testsrc2=size=320x240:rate=15', '-t', '1.2',
+      '-c:v', 'libx264', '-preset', 'ultrafast', '-pix_fmt', 'yuv420p', '-y', sourcePath,
+    ], { encoding: 'utf8' });
+    expect(source.status, source.stderr).toBe(0);
+    const raw = rawProject();
+    textClips(raw).length = 0;
+    sfxClips(raw).length = 0;
+    videoClips(raw).forEach((clip) => {
+      clip.keyframes = [
+        { timeOffset: 0, scale: 1, position: { x: 0, y: 0 }, easing: 'linear' },
+        { timeOffset: clip.duration, scale: 1, position: { x: 0, y: 0 }, easing: 'linear' },
+      ];
+      clip.transition = undefined;
+    });
+    raw.tracks.push({
+      id: 'track-broll', name: 'Freeze accents', type: 'video', isMuted: false, isLocked: false, zIndex: 15,
+      clips: [{
+        id: 'freeze', name: 'Freeze accent', type: 'video', sourceFileId: 'vid_foreign', sourceUrl: '/uploads/foreign.mp4',
+        speedMultiplier: 1, startOnTimeline: 0.4, duration: 0.4, sourceStartOffset: 0,
+        keyframes: [
+          { timeOffset: 0, scale: 1, position: { x: 0, y: 0 }, easing: 'linear' },
+          { timeOffset: 0.4, scale: 1, position: { x: 0, y: 0 }, easing: 'linear' },
+        ],
+        audioModifiers: { pitchShiftCents: 0, volume: 0, fadeInSec: 0, fadeOutSec: 0 },
+        freezeFrame: true,
+      }],
+    });
+    const project = sanitizeMagicProject({ ...BASE, look: 'original', project: raw });
+    expect(project).not.toBeNull();
+    if (!project) throw new Error('the freeze fixture was refused');
+
+    await renderMagicTimeline({
+      sourcePath,
+      outputPath,
+      fontPath: path.resolve(process.cwd(), 'public/fonts/font.ttf'),
+      project,
+    });
+    const clock = spawnSync('ffprobe', [
+      '-v', 'error', '-show_entries', 'format=start_time',
+      '-of', 'default=noprint_wrappers=1:nokey=1', outputPath,
+    ], { encoding: 'utf8' });
+    expect(clock.stdout.trim()).toBe('0.000000');
+    const inspected = spawnSync('ffmpeg', [
+      '-hide_banner', '-i', outputPath, '-vf', 'freezedetect=n=-60dB:d=0.25', '-an', '-f', 'null', '-',
+    ], { encoding: 'utf8' });
+    const start = Number(inspected.stderr.match(/freeze_start:\s*([0-9.]+)/)?.[1]);
+    const end = Number(inspected.stderr.match(/freeze_end:\s*([0-9.]+)/)?.[1]);
+    expect(start, inspected.stderr).toBeCloseTo(0.4, 1);
+    expect(end, inspected.stderr).toBeCloseTo(0.8, 1);
   });
 });

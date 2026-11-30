@@ -38,7 +38,7 @@ export interface BaseClip {
   parentClipId?: string;
 }
 
-export type TransitionType = 'none' | 'flash' | 'fade' | 'wipeleft' | 'fadeblack';
+export type TransitionType = 'none' | 'flash' | 'fade' | 'wipeleft' | 'fadeblack' | 'whip' | 'glitch' | 'zoom';
 
 export interface ClipTransition {
   type: TransitionType;
@@ -53,6 +53,7 @@ export interface VideoClip extends BaseClip {
   keyframes: TransformKeyframe[];
   audioModifiers: AudioFX;
   transition?: ClipTransition;
+  freezeFrame?: boolean;
 }
 
 export interface SFXClip extends BaseClip {
