@@ -8,6 +8,7 @@ import { clipIdForFile } from '../mediaAccess.js';
 import * as store from '../pressStore.js';
 import { hasCutEngine } from '../mediaCut.js';
 import { newMagicRenderId, renderMagicTimeline, sanitizeMagicProject } from '../magicRender.js';
+import { composeReel } from '../reelComposer.js';
 import { directPressEdit } from '../pressDirector.js';
 import { pressDirectorWords, type PressDirectorObservation } from '../../src/lib/pressDirector.js';
 import { buildRepurposeJob, findMoments, scoreMoment, type Moment, type TranscriptSegment } from '../repurposeEngine.js';
@@ -258,6 +259,19 @@ router.post('/', startPressLimiter, async (req, res) => {
       console.error('[press] the writing stopped mid-sentence:', err);
     });
 
+    // Magic Click: the server composes the reel itself, so one click is the whole job.
+    if (body.auto === true) {
+      const started = await startComposedRender(req.userId, job.id, {
+        music: body.music !== false,
+        accent: /^#[0-9a-fA-F]{6}$/.test(String(body.accent || '')) ? String(body.accent) : undefined,
+      }).catch((err) => ({ error: safeMessage(err, 'The reel could not be started.'), status: 500 } as { error: string; status: number; job?: PressJob }));
+      if (started.error) {
+        const failed = await store.patchJob(req.userId, job.id, { steps: [{ id: 'reel', state: 'failed', detail: started.error }] });
+        return res.json({ success: true, data: failed ?? job });
+      }
+      return res.json({ success: true, data: started.job ?? job });
+    }
+
     res.json({ success: true, data: job });
   } catch (err: any) {
     res.status(500).json({ error: safeMessage(err, 'Failed to start the press.') });
@@ -329,7 +343,7 @@ async function writePress(
       engineSource: copy.engineSource,
       title: clip?.title || '',
       hook: clip?.hook || '',
-      caption: clip?.caption || '',
+      caption: copy.engineSource === 'engine' ? clip?.caption || '' : pressLocalCaption(excerpt),
     },
   });
 
@@ -364,6 +378,28 @@ async function writePress(
       deck: deck ? { slides: deck.slides, socialCaption: deck.socialCaption, modelUsed: deck.modelUsed } : null,
     },
   });
+}
+
+const CAPTION_STOP = new Set(('about after again also because been before being could does doing every from have here into just like more most much only other really should some than that their them then there these they thing things this those through very want were what when where which while with would your yours youre dont cant wont thats heres').split(' '));
+
+/**
+ * Post copy for a press when no engine answered: the creator's strongest lines, a call to action and
+ * hashtags from the words they actually used — ready to post, not a note about drafting.
+ */
+export function pressLocalCaption(excerpt: string): string {
+  const sentences = excerpt.split(/(?<=[.!?])\s+/).map((line) => line.trim()).filter((line) => line.split(/\s+/).length >= 3);
+  const lead = sentences.slice(0, 3).join(' ');
+  const counts = new Map<string, number>();
+  for (const raw of excerpt.toLowerCase().match(/[a-z][a-z']{4,}/g) || []) {
+    const word = raw.replace(/'/g, '');
+    if (CAPTION_STOP.has(word)) continue;
+    counts.set(word, (counts.get(word) || 0) + 1);
+  }
+  const tags = [...counts.entries()]
+    .sort((a, b) => b[1] - a[1] || b[0].length - a[0].length)
+    .slice(0, 4)
+    .map(([word]) => `#${word}`);
+  return [lead, 'Save this for later and follow for more.', [...tags, '#reels'].join(' ')].filter(Boolean).join('\n\n');
 }
 
 const MAX_HEADLINE = 220;
@@ -405,15 +441,27 @@ router.put('/:id/deck', async (req, res) => {
   }
 });
 
-async function fileEncodedReel(job: PressJob, clip: Awaited<ReturnType<typeof db.getVideo>>, userId: string): Promise<PressJob | null> {
+interface ComposedCaptions {
+  srt: string;
+  vtt: string;
+  cues: { start: number; end: number; text: string }[];
+}
+
+async function fileEncodedReel(
+  job: PressJob,
+  clip: Awaited<ReturnType<typeof db.getVideo>>,
+  userId: string,
+  composed?: ComposedCaptions
+): Promise<PressJob | null> {
   if (!clip) return null;
   // Rebuild from source cues because the writing task may not have filed the bundle yet.
   const subtitles = await db.getSubtitles(job.sourceVideoId, userId);
   const cues = (subtitles?.segments || []) as CaptionCue[];
   const span = job.plan.span;
-  const rebased = spanCues(cues, span.start, span.end);
-  const srt = spanCaptions(cues, span.start, span.end);
-  const vtt = spanVtt(cues, span.start, span.end);
+  // A composed reel had its pauses cut, so its caption files are re-timed to the finished cut.
+  const rebased = composed ? composed.cues : spanCues(cues, span.start, span.end);
+  const srt = composed ? composed.srt : spanCaptions(cues, span.start, span.end);
+  const vtt = composed ? composed.vtt : spanVtt(cues, span.start, span.end);
 
   const filed = await db.saveSubtitles(
     {
@@ -592,6 +640,196 @@ async function runMagicRender(input: {
     magicRenders.delete(input.job.id);
   }
 }
+
+/** Brand accent from the creator's workspace kit, when one is set. */
+async function brandAccent(userId: string): Promise<string | undefined> {
+  try {
+    const { getWorkspace } = await import('../workspaceStore.js');
+    const kit = (await getWorkspace(userId))?.brandKit as { palette?: unknown } | null | undefined;
+    const palette = Array.isArray(kit?.palette) ? kit!.palette : [];
+    return palette.map((entry) => String(entry).trim()).find((entry) => /^#[0-9a-fA-F]{6}$/.test(entry));
+  } catch {
+    return undefined;
+  }
+}
+
+const HOOK_WAIT_MS = 30_000;
+
+/** The copy engine writes the hook title; give it a moment so the reel can open on it. */
+async function waitForHook(userId: string, jobId: string): Promise<string> {
+  const deadline = Date.now() + HOOK_WAIT_MS;
+  while (Date.now() < deadline) {
+    const current = await store.getJob(userId, jobId);
+    const copy = current?.steps.find((step) => step.id === 'copy');
+    if (!current || (copy && copy.state !== 'running' && copy.state !== 'waiting')) {
+      return current?.bundle?.title || current?.bundle?.hook || '';
+    }
+    await new Promise((resolve) => setTimeout(resolve, 700));
+  }
+  return '';
+}
+
+/** First sentence of the span, trimmed to a headline, for when no engine wrote a hook. */
+function fallbackHook(cues: { text: string }[]): string {
+  const first = cues.map((cue) => cue.text).join(' ').split(/(?<=[.!?])\s+/)[0] || '';
+  const words = first.replace(/[.!?]+$/, '').split(/\s+/).filter(Boolean);
+  return words.length >= 3 ? words.slice(0, 9).join(' ') : '';
+}
+
+interface ComposeOptions {
+  music: boolean;
+  accent?: string;
+}
+
+/**
+ * Magic Click's server path: no browser direction needed. Picks up the press, waits briefly for the
+ * hook, composes the finished reel natively and files it like any other render.
+ */
+async function startComposedRender(userId: string, jobId: string, options: ComposeOptions): Promise<{ error?: string; status?: number; job?: PressJob }> {
+  const job = await store.getJob(userId, jobId);
+  if (!job) return { error: 'Press not found.', status: 404 };
+  if (job.bundle?.clipVideoId) return { error: 'This press already has its reel.', status: 409 };
+  if (magicRenders.has(job.id) || mutatingMagicRenders.has(job.id) || reconcilingRenders.has(job.id)) {
+    return { error: 'The server is already rendering this press.', status: 409 };
+  }
+  if (!hasCutEngine()) return { error: 'This server has no reel encoder installed.', status: 503 };
+  if (magicRenderCount(userId) >= MAX_MAGIC_RENDERS) {
+    return { error: `You already have ${MAX_MAGIC_RENDERS} renders running. Let one finish before starting another.`, status: 429 };
+  }
+  const style = pressStyle(job.styleId);
+  if (!style) return { error: 'This press uses an edit style that is no longer available.', status: 422 };
+  const source = await db.getVideo(job.sourceVideoId, userId);
+  if (!source || source.status !== 'ready' || source.media_available === false || !sourceFileMatchesRow(source)) {
+    return { error: 'The source recording is not available on this server. Re-upload it and try again.', status: 410 };
+  }
+  const srcPath = await mediaStore.ensureLocalCopy(source.file_url);
+  if (!srcPath) return { error: 'The source file is not on this server, so the reel cannot be rendered here.', status: 410 };
+
+  const videoId = newMagicRenderId();
+  const fileUrl = `/uploads/${videoId}.mp4`;
+  const outPath = mediaStore.localClipPath(fileUrl);
+  if (!outPath) return { error: 'The reel could not be started.', status: 500 };
+  if (magicRenders.has(job.id)) return { error: 'The server is already rendering this press.', status: 409 };
+  magicRenders.set(job.id, { videoId, userId, startedAt: Date.now(), fraction: 0 });
+  try {
+    await db.createVideo({
+      id: videoId,
+      user_id: userId,
+      title: `${job.sourceTitle} · ${style.label}`.slice(0, 200),
+      file_url: fileUrl,
+      duration: job.plan.duration,
+      file_size: 0,
+      aspect_ratio: '9:16',
+      status: 'processing',
+    });
+    const running = await store.patchJob(userId, job.id, {
+      steps: [{ id: 'reel', state: 'running', detail: 'Finding the pauses and planning the cuts…' }],
+      renderVideoId: videoId,
+    });
+    if (!running) throw new Error('Press not found.');
+    void runComposedRender({ job: running, videoId, fileUrl, outPath, srcPath, styleId: style.id, options }).catch((err) => {
+      console.error('[press] composed render crashed:', err);
+    });
+    return { job: running };
+  } catch (err) {
+    magicRenders.delete(job.id);
+    await db.updateVideoStatus(videoId, 'failed', { file_size: 0 }, userId).catch(() => undefined);
+    throw err;
+  }
+}
+
+async function runComposedRender(input: {
+  job: PressJob;
+  videoId: string;
+  fileUrl: string;
+  outPath: string;
+  srcPath: string;
+  styleId: string;
+  options: ComposeOptions;
+}): Promise<void> {
+  const { job } = input;
+  let progressQueue: Promise<void> = Promise.resolve();
+  let lastPatchAt = 0;
+  const report = (detail: string) => {
+    progressQueue = progressQueue
+      .then(async () => {
+        await store.patchJob(job.userId, job.id, { steps: [{ id: 'reel', state: 'running', detail }] });
+      })
+      .catch((err) => console.error('[press] could not report render progress:', err));
+  };
+  try {
+    const subtitles = await db.getSubtitles(job.sourceVideoId, job.userId);
+    const cues = spanCues((subtitles?.segments || []) as CaptionCue[], job.plan.span.start, job.plan.span.end);
+    const sourceIsPressOutput = pressOutputIds(await store.listJobs(job.userId)).has(job.sourceVideoId);
+    report('Writing the hook title…');
+    const hook = (await waitForHook(job.userId, job.id)) || fallbackHook(cues);
+    const accent = input.options.accent || await brandAccent(job.userId);
+    report('Cutting dead air, framing shots and burning captions · 0%');
+    const result = await composeReel({
+      sourcePath: input.srcPath,
+      outputPath: input.outPath,
+      span: job.plan.span,
+      // A reel cut from an earlier reel already carries burned captions.
+      cues: sourceIsPressOutput ? [] : cues,
+      styleId: input.styleId,
+      accent,
+      hook: sourceIsPressOutput ? '' : hook,
+      music: input.options.music,
+      onProgress: (fraction) => {
+        const live = magicRenders.get(job.id);
+        if (live) live.fraction = fraction;
+        const now = Date.now();
+        if (fraction >= 0.99 || now - lastPatchAt < 2_000) return;
+        lastPatchAt = now;
+        report(`Rendering the finished reel · ${Math.round(fraction * 100)}%`);
+      },
+    });
+    await progressQueue;
+    await mediaStore.persistClip(input.outPath, input.fileUrl);
+    const ready = await db.updateVideoStatus(
+      input.videoId,
+      'ready',
+      { file_size: result.bytes, duration: result.duration, aspect_ratio: '9:16' },
+      job.userId
+    );
+    if (!ready) throw new Error('The reel rendered, but its vault record could not be updated.');
+    const latest = (await store.getJob(job.userId, job.id)) ?? job;
+    const filed = await fileEncodedReel(latest, ready, job.userId, { srt: result.srt, vtt: result.vtt, cues: result.cues });
+    if (!filed) throw new Error('The reel rendered, but the press could not be updated.');
+    const trimmed = result.removedSeconds >= 0.5 ? ` · ${result.removedSeconds.toFixed(1)}s of dead air cut` : '';
+    await store.patchJob(job.userId, job.id, {
+      steps: [{
+        id: 'reel',
+        state: 'done',
+        detail: `${pressTimecode(result.duration)} · ${result.shots} shots${trimmed} · 1080×1920`,
+      }],
+    });
+  } catch (err) {
+    await progressQueue;
+    const message = safeMessage(err, 'The server could not render this reel. Try again.');
+    console.error('[press] composed render failed:', err);
+    await discardMagicRender(input.videoId, job.userId);
+    await store.patchJob(job.userId, job.id, {
+      steps: [{ id: 'reel', state: 'failed', detail: message }],
+    }).catch(() => undefined);
+  } finally {
+    magicRenders.delete(job.id);
+  }
+}
+
+// Magic Click: (re)start the server-composed reel for a press.
+router.post('/:id/compose', renderPressLimiter, async (req, res) => {
+  try {
+    const result = await startComposedRender(req.userId, req.params.id, {
+      music: req.body?.music !== false,
+      accent: /^#[0-9a-fA-F]{6}$/.test(String(req.body?.accent || '')) ? String(req.body.accent) : undefined,
+    });
+    if (result.error) return res.status(result.status || 500).json({ error: result.error });
+    res.status(202).json({ success: true, data: result.job });
+  } catch (err: any) {
+    res.status(500).json({ error: safeMessage(err, 'Failed to start the reel.') });
+  }
+});
 
 router.post('/:id/director', directorPressLimiter, async (req, res) => {
   try {

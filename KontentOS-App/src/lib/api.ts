@@ -898,9 +898,25 @@ Respond ONLY with pure JSON matching this exact structure:
     tone?: string;
     context?: string;
     model?: string;
+    /** Magic Click: the server composes the finished reel itself. */
+    auto?: boolean;
+    music?: boolean;
+    accent?: string;
   }): Promise<PressJob> {
     const d = await json<{ data: PressJob }>(
       await fetch('/api/press', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(input),
+      }),
+    );
+    return d.data;
+  },
+
+  /** Magic Click: (re)start the server-composed reel for a press. */
+  async composePress(id: string, input: { music?: boolean; accent?: string } = {}): Promise<PressJob> {
+    const d = await json<{ data: PressJob }>(
+      await fetch(`/api/press/${encodeURIComponent(id)}/compose`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(input),

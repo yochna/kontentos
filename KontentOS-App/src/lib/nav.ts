@@ -2,6 +2,7 @@
 import { useEffect, useState } from 'react';
 
 export type ScreenId =
+  | 'create'
   | 'home'
   | 'ideas'
   | 'raw-reel'

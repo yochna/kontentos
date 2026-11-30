@@ -366,3 +366,33 @@
   font-display: block;
   src: url('/fonts/material-symbols-outlined-600.woff2') format('woff2');
 }
+
+/* Caption faces the reel composer burns into videos; the Magic Click previews use the same ones. */
+@font-face {
+  font-family: 'Montserrat';
+  font-style: normal;
+  font-weight: 800;
+  font-display: swap;
+  src: url('/fonts/reel/Montserrat_800ExtraBold.ttf') format('truetype');
+}
+@font-face {
+  font-family: 'Montserrat';
+  font-style: normal;
+  font-weight: 900;
+  font-display: swap;
+  src: url('/fonts/reel/Montserrat_900Black.ttf') format('truetype');
+}
+@font-face {
+  font-family: 'Inter';
+  font-style: normal;
+  font-weight: 700;
+  font-display: swap;
+  src: url('/fonts/reel/Inter_700Bold.ttf') format('truetype');
+}
+@font-face {
+  font-family: 'Inter';
+  font-style: normal;
+  font-weight: 800;
+  font-display: swap;
+  src: url('/fonts/reel/Inter_800ExtraBold.ttf') format('truetype');
+}

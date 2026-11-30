@@ -1,0 +1,696 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Icon } from '@/lib/icons';
+import { api } from '@/lib/api';
+import { useStore } from '@/lib/store';
+import { navigate, useNavPayload } from '@/lib/nav';
+import { TOUR_SAMPLE_KEY } from '@/lib/tour';
+import { selectCut } from '@/lib/bench';
+import { readBrandKit } from '@/lib/brandKit';
+import { notify } from '@/components/ui/toast';
+import PressDeck from '@/components/PressDeck';
+import { VIDEO_ACCEPT, uploadFileError } from '@/lib/uploadFile';
+import { PRESS_STYLES, pressTimecode, type PressJob, type PressStyleId } from '@/lib/press';
+import type { Video } from '@/lib/types';
+import './magic.css';
+
+/**
+ * Magic Click — the product in one screen.
+ *
+ * Drop a clip, pick a look, press once. The server finds the strongest moment, cuts the dead air,
+ * frames it vertical, burns word-by-word captions, lays music under it and writes the hook, the
+ * carousel and the post copy. The creator lands on a finished bundle with a Publish button.
+ */
+
+const SAMPLE_CLIP_URL = '/broll/tech_system.mp4';
+const SAMPLE_SCRIPT =
+  'Most creators film one clip and post it once. That is the mistake. One clip can feed a reel, a carousel and your captions. ' +
+  'Here is the trick. Upload the take, pick a style and press one button. ' +
+  'In a minute you get a vertical reel, four swipeable cards and caption files. ' +
+  'No timeline, no switching tools, no starting from a blank page. Film once. Publish everywhere.';
+
+const POLL_MS = 1500;
+
+interface LookCard {
+  id: PressStyleId;
+  name: string;
+  vibe: string;
+  bullets: string[];
+  preview: 'bold' | 'box' | 'clean' | 'editorial' | 'minimal' | 'product';
+}
+
+const LOOKS: LookCard[] = [
+  { id: 'hook', name: 'Viral Hook', vibe: 'Talking head that stops the scroll', bullets: ['Jump cuts, dead air out', 'Punch-in zooms', 'Bold word-pop captions'], preview: 'bold' },
+  { id: 'montage', name: 'High Energy', vibe: 'Fast, punchy, beat-driven', bullets: ['Flash cuts + whooshes', 'Highlight-box captions', 'Upbeat music bed'], preview: 'box' },
+  { id: 'explainer', name: 'Clean Explainer', vibe: 'Teach something, clearly', bullets: ['Tight phrase cuts', 'Clean sentence captions', 'Soft lo-fi bed'], preview: 'clean' },
+  { id: 'story', name: 'Cinematic Story', vibe: 'Moody, premium, aesthetic', bullets: ['Teal-orange grade', 'Serif-accent captions', 'Cinematic score'], preview: 'editorial' },
+  { id: 'documentary', name: 'Documentary', vibe: 'Calm, observational', bullets: ['Natural pacing', 'Minimal subtitles', 'Ambient bed'], preview: 'minimal' },
+  { id: 'product', name: 'Product Demo', vibe: 'Show it, sell it', bullets: ['Proof-beat zooms', 'Brand-colour highlights', 'Warm grade'], preview: 'product' },
+];
+
+type Stage = 'upload' | 'words' | 'moment' | 'reel' | 'writing';
+const STAGES: { id: Stage; label: string; icon: string }[] = [
+  { id: 'upload', label: 'Uploading your clip', icon: 'cloud_upload' },
+  { id: 'words', label: 'Transcribing every word', icon: 'graphic_eq' },
+  { id: 'moment', label: 'Finding the strongest moment', icon: 'target' },
+  { id: 'reel', label: 'Cutting, framing & captioning', icon: 'movie_edit' },
+  { id: 'writing', label: 'Writing hook, carousel & caption', icon: 'edit_note' },
+];
+
+type Phase =
+  | { kind: 'pick' }
+  | { kind: 'working'; stage: Stage; detail: string; pct?: number }
+  | { kind: 'script'; video: Video; reason: string }
+  | { kind: 'done' }
+  | { kind: 'failed'; message: string };
+
+function saveText(text: string, name: string, mime: string) {
+  const url = URL.createObjectURL(new Blob([text], { type: `${mime};charset=utf-8` }));
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = name;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+const slug = (text: string) => text.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 48) || 'reel';
+
+function splitCaption(caption: string): { body: string; tags: string[] } {
+  const tags = Array.from(new Set((caption.match(/#[\p{L}\p{N}_]+/gu) || []).map((t) => t.trim())));
+  const body = caption.replace(/(\s*#[\p{L}\p{N}_]+)+\s*$/u, '').trim();
+  return { body, tags };
+}
+
+export default function MagicCreate() {
+  const store = useStore();
+  const [videoId, setVideoId] = useState<string>('');
+  const [file, setFile] = useState<File | null>(null);
+  const [localPreview, setLocalPreview] = useState<string>('');
+  const [look, setLook] = useState<PressStyleId>('hook');
+  const [music, setMusic] = useState(true);
+  const [phase, setPhase] = useState<Phase>({ kind: 'pick' });
+  const [job, setJob] = useState<PressJob | null>(null);
+  const [script, setScript] = useState('');
+  const [dragging, setDragging] = useState(false);
+  const inputRef = useRef<HTMLInputElement>(null);
+  const pollRef = useRef<number | null>(null);
+  const payload = useNavPayload<{ videoId?: string }>('create');
+  useEffect(() => {
+    if (payload?.videoId) {
+      setFile(null);
+      setVideoId(payload.videoId);
+    }
+  }, [payload]);
+  const accent = useMemo(() => {
+    const palette = readBrandKit().palette ?? [];
+    return palette.map((c) => c.trim()).find((c) => /^#[0-9a-fA-F]{6}$/.test(c));
+  }, []);
+
+  const library = useMemo(
+    () => store.videos.filter((v) => v.status === 'ready' && v.media_available !== false && !/·/.test(v.title)).slice(0, 8),
+    [store.videos]
+  );
+  const picked = store.videos.find((v) => v.id === videoId) ?? null;
+
+  useEffect(() => () => {
+    if (pollRef.current) window.clearTimeout(pollRef.current);
+    if (localPreview) URL.revokeObjectURL(localPreview);
+  }, [localPreview]);
+
+  // Resume the latest Magic Click when the screen reopens mid-render.
+  useEffect(() => {
+    let cancelled = false;
+    api.getPresses().then((jobs) => {
+      if (cancelled || !jobs.length) return;
+      const latest = [...jobs].sort((a, b) => b.createdAt.localeCompare(a.createdAt))[0];
+      if (latest.status === 'running' && latest.renderVideoId) {
+        setJob(latest);
+        setVideoId(latest.sourceVideoId);
+        setLook(latest.styleId);
+        setPhase({ kind: 'working', stage: 'reel', detail: latest.steps.find((s) => s.id === 'reel')?.detail || '' });
+        poll(latest.id);
+      }
+    }).catch(() => undefined);
+    return () => {
+      cancelled = true;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  const chooseFile = (next: File | undefined | null) => {
+    if (!next) return;
+    const problem = uploadFileError(next);
+    if (problem) {
+      notify.bad(problem);
+      return;
+    }
+    if (localPreview) URL.revokeObjectURL(localPreview);
+    setFile(next);
+    setVideoId('');
+    setLocalPreview(URL.createObjectURL(next));
+  };
+
+  const poll = useCallback((id: string) => {
+    if (pollRef.current) window.clearTimeout(pollRef.current);
+    const tick = async () => {
+      try {
+        const current = await api.getPress(id);
+        if (!current) throw new Error('This Magic Click disappeared.');
+        setJob(current);
+        const reel = current.steps.find((s) => s.id === 'reel');
+        const writing = current.steps.filter((s) => s.id !== 'reel');
+        if (reel?.state === 'failed') {
+          setPhase({ kind: 'failed', message: reel.detail || 'The reel could not be rendered.' });
+          return;
+        }
+        if (reel?.state === 'done' && writing.every((s) => s.state === 'done' || s.state === 'failed')) {
+          setPhase({ kind: 'done' });
+          void store.refresh?.();
+          notify.ok('Your reel, carousel and caption are ready.');
+          return;
+        }
+        if (reel?.state === 'done') {
+          setPhase({ kind: 'working', stage: 'writing', detail: writing.find((s) => s.state === 'running')?.detail || 'Finishing the copy…' });
+        } else {
+          const pct = /(\d+)%/.exec(reel?.detail || '');
+          setPhase({ kind: 'working', stage: 'reel', detail: reel?.detail || 'Rendering…', pct: pct ? Number(pct[1]) : undefined });
+        }
+      } catch (err) {
+        setPhase({ kind: 'failed', message: err instanceof Error ? err.message : 'Lost track of the render.' });
+        return;
+      }
+      pollRef.current = window.setTimeout(tick, POLL_MS);
+    };
+    void tick();
+  }, [store]);
+
+  const press = useCallback(async (video: Video) => {
+    setPhase({ kind: 'working', stage: 'moment', detail: 'Reading the transcript for the best 20–60 seconds' });
+    try {
+      const started = await api.startPress({ videoId: video.id, style: look, auto: true, music, accent });
+      setJob(started);
+      selectCut(video.id);
+      poll(started.id);
+    } catch (err) {
+      setPhase({ kind: 'failed', message: err instanceof Error ? err.message : 'Magic Click could not start.' });
+    }
+  }, [look, music, accent, poll]);
+
+  const ensureWords = useCallback(async (video: Video): Promise<boolean> => {
+    const existing = await api.getSubtitles(video.id).catch(() => null);
+    if (Array.isArray(existing?.segments) && existing.segments.length >= 2) return true;
+    setPhase({ kind: 'working', stage: 'words', detail: 'Listening to the audio and timing every word' });
+    try {
+      const res = await api.transcribeVideo({ videoId: video.id, forceRefresh: false, signal: AbortSignal.timeout(120_000) });
+      if (res?.persisted !== false && (res?.segments?.length ?? 0) >= 2) return true;
+      setPhase({ kind: 'script', video, reason: 'We could not hear clear speech in this clip.' });
+    } catch (err) {
+      setPhase({
+        kind: 'script',
+        video,
+        reason: err instanceof Error && /key|engine|configured/i.test(err.message)
+          ? 'Automatic transcription needs an AI key on this workspace.'
+          : 'Automatic transcription did not answer.',
+      });
+    }
+    return false;
+  }, []);
+
+  const go = useCallback(async () => {
+    setJob(null);
+    try {
+      let video = picked;
+      if (!video) {
+        if (!file) {
+          notify.info('Drop a clip first, or try the sample.');
+          return;
+        }
+        setPhase({ kind: 'working', stage: 'upload', detail: file.name, pct: 0 });
+        video = await store.uploadVideo(
+          file,
+          (pct) => setPhase({ kind: 'working', stage: 'upload', detail: file.name, pct: Math.round(pct) }),
+          { transcribe: false }
+        );
+        if (!video) throw new Error('The upload ended without a clip.');
+        setVideoId(video.id);
+        setFile(null);
+      }
+      if (!(await ensureWords(video))) return;
+      await press(video);
+    } catch (err) {
+      setPhase({ kind: 'failed', message: err instanceof Error ? err.message : 'Something went wrong.' });
+    }
+  }, [picked, file, store, ensureWords, press]);
+
+  const useScript = useCallback(async () => {
+    if (phase.kind !== 'script') return;
+    const ok = await store.saveScript(phase.video.id, script);
+    if (!ok) {
+      notify.bad('Paste at least a couple of sentences.');
+      return;
+    }
+    await press(phase.video);
+  }, [phase, script, store, press]);
+
+  const trySample = useCallback(async () => {
+    try {
+      setJob(null);
+      setPhase({ kind: 'working', stage: 'upload', detail: 'Loading the sample clip', pct: 10 });
+      const res = await fetch(SAMPLE_CLIP_URL);
+      if (!res.ok) throw new Error('The sample footage could not be loaded.');
+      const sample = new File([await res.blob()], 'Sample - film once, publish everywhere.mp4', { type: 'video/mp4' });
+      const video = await store.uploadVideo(sample, (pct) => setPhase({ kind: 'working', stage: 'upload', detail: 'Sample clip', pct: Math.round(pct) }), { transcribe: false });
+      if (!video) throw new Error('The sample could not be uploaded.');
+      if (!(await store.saveScript(video.id, SAMPLE_SCRIPT))) throw new Error('The sample script could not be saved.');
+      setVideoId(video.id);
+      await press(video);
+    } catch (err) {
+      setPhase({ kind: 'failed', message: err instanceof Error ? err.message : 'The sample could not run.' });
+    }
+  }, [store, press]);
+
+  // The tour's last step asks for the sample run.
+  const sampleRef = useRef(trySample);
+  sampleRef.current = trySample;
+  useEffect(() => {
+    const run = () => {
+      try {
+        if (sessionStorage.getItem(TOUR_SAMPLE_KEY) !== '1') return;
+        sessionStorage.removeItem(TOUR_SAMPLE_KEY);
+      } catch {
+        return;
+      }
+      void sampleRef.current();
+    };
+    run();
+    window.addEventListener('kt:try-sample', run);
+    return () => window.removeEventListener('kt:try-sample', run);
+  }, []);
+
+  const retryReel = useCallback(async () => {
+    if (!job) return go();
+    try {
+      setPhase({ kind: 'working', stage: 'reel', detail: 'Starting the render again' });
+      const restarted = await api.composePress(job.id, { music, accent });
+      setJob(restarted);
+      poll(restarted.id);
+    } catch (err) {
+      notify.bad(err instanceof Error ? err.message : 'Could not restart.');
+      setPhase({ kind: 'pick' });
+    }
+  }, [job, go, music, accent, poll]);
+
+  const reset = () => {
+    if (pollRef.current) window.clearTimeout(pollRef.current);
+    setPhase({ kind: 'pick' });
+    setJob(null);
+  };
+
+  const working = phase.kind === 'working';
+  const ready = Boolean(picked || file);
+
+  return (
+    <div className="mc-root">
+      <div className="mc-glow" aria-hidden />
+      {phase.kind === 'done' && job?.bundle ? (
+        <Result job={job} onNew={reset} onRestyle={(id) => { setLook(id); reset(); }} />
+      ) : (
+        <div className="mc-wrap">
+          <header className="mc-hero">
+            <span className="mc-pill"><Icon name="auto_awesome" size={14} fill={1} /> Magic Click</span>
+            <h1 className="mc-title">
+              One clip in.<br />
+              <span className="mc-gradient-text">A post-ready reel out.</span>
+            </h1>
+            <p className="mc-sub">
+              Upload a clip, pick a look, press once. You get an edited 9:16 reel with captions, music and jump cuts —
+              plus a carousel and the caption copy. Just hit publish.
+            </p>
+          </header>
+
+          {working || phase.kind === 'failed' || phase.kind === 'script' ? (
+            <section className="mc-panel mc-progress-panel">
+              {phase.kind === 'working' && <ProgressView phase={phase} preview={localPreview || picked?.file_url || ''} look={look} />}
+              {phase.kind === 'script' && (
+                <div className="mc-script">
+                  <div className="mc-script-head">
+                    <Icon name="record_voice_over" size={22} />
+                    <div>
+                      <h3>Tell us what you say in the clip</h3>
+                      <p>{phase.reason} Paste your script and we’ll time the captions to it.</p>
+                    </div>
+                  </div>
+                  <textarea
+                    className="mc-textarea"
+                    rows={6}
+                    value={script}
+                    onChange={(e) => setScript(e.target.value)}
+                    placeholder="Paste the words spoken in this clip…"
+                    autoFocus
+                  />
+                  <div className="mc-row">
+                    <button type="button" className="mc-btn mc-btn-ghost" onClick={reset}>Back</button>
+                    <button type="button" className="mc-btn mc-btn-magic" onClick={useScript} disabled={script.trim().length < 20}>
+                      <Icon name="auto_awesome" size={18} fill={1} /> Continue
+                    </button>
+                  </div>
+                </div>
+              )}
+              {phase.kind === 'failed' && (
+                <div className="mc-failed">
+                  <Icon name="error" size={28} />
+                  <h3>That didn’t finish</h3>
+                  <p>{phase.message}</p>
+                  <div className="mc-row">
+                    <button type="button" className="mc-btn mc-btn-ghost" onClick={reset}>Start over</button>
+                    {job && <button type="button" className="mc-btn mc-btn-magic" onClick={retryReel}><Icon name="refresh" size={18} /> Try again</button>}
+                  </div>
+                </div>
+              )}
+            </section>
+          ) : (
+            <>
+              <section className="mc-grid">
+                <div className="mc-panel">
+                  <div className="mc-step"><span>1</span> Your clip</div>
+                  <div
+                    className={`mc-drop ${dragging ? 'is-drag' : ''} ${ready ? 'has-file' : ''}`}
+                    onDragOver={(e) => { e.preventDefault(); e.stopPropagation(); setDragging(true); }}
+                    onDragLeave={() => setDragging(false)}
+                    onDrop={(e) => { e.preventDefault(); e.stopPropagation(); setDragging(false); chooseFile(e.dataTransfer.files?.[0]); }}
+                    onClick={() => inputRef.current?.click()}
+                    role="button"
+                    tabIndex={0}
+                    onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') inputRef.current?.click(); }}
+                  >
+                    {ready ? (
+                      <div className="mc-drop-file">
+                        <video src={localPreview || picked?.file_url} muted playsInline preload="metadata" className="mc-drop-thumb" />
+                        <div className="mc-drop-meta">
+                          <strong>{file?.name || picked?.title}</strong>
+                          <span>{picked?.duration ? pressTimecode(picked.duration) : file ? `${(file.size / 1048576).toFixed(1)} MB` : ''} · click to change</span>
+                        </div>
+                        <Icon name="check_circle" size={22} fill={1} className="mc-ok" />
+                      </div>
+                    ) : (
+                      <>
+                        <div className="mc-drop-icon"><Icon name="video_call" size={30} /></div>
+                        <strong>Drop a video or click to upload</strong>
+                        <span>Talking head, vlog, podcast, demo · MP4 / MOV · up to 2 GB</span>
+                      </>
+                    )}
+                  </div>
+                  <input ref={inputRef} type="file" accept={VIDEO_ACCEPT} className="sr-only" onChange={(e) => { chooseFile(e.target.files?.[0]); e.target.value = ''; }} />
+                  {library.length > 0 && (
+                    <div className="mc-library">
+                      <span className="mc-label">Or use a recent clip</span>
+                      <div className="mc-chips">
+                        {library.map((v) => (
+                          <button
+                            type="button"
+                            key={v.id}
+                            className={`mc-chip ${videoId === v.id ? 'is-on' : ''}`}
+                            onClick={() => { setFile(null); setVideoId(v.id); }}
+                          >
+                            <Icon name="movie" size={14} /> {v.title.slice(0, 28)}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+                  <button type="button" className="mc-link" onClick={trySample}>
+                    <Icon name="play_circle" size={16} /> No clip handy? Try the sample
+                  </button>
+                </div>
+
+                <div className="mc-panel">
+                  <div className="mc-step"><span>2</span> Pick a look</div>
+                  <div className="mc-looks">
+                    {LOOKS.map((item) => (
+                      <button
+                        type="button"
+                        key={item.id}
+                        className={`mc-look ${look === item.id ? 'is-on' : ''}`}
+                        onClick={() => setLook(item.id)}
+                        aria-pressed={look === item.id}
+                      >
+                        <LookPreview kind={item.preview} />
+                        <div className="mc-look-body">
+                          <strong>{item.name}</strong>
+                          <span>{item.vibe}</span>
+                        </div>
+                      </button>
+                    ))}
+                  </div>
+                  <div className="mc-look-detail">
+                    {LOOKS.find((l) => l.id === look)?.bullets.map((b) => (
+                      <span key={b}><Icon name="check" size={14} /> {b}</span>
+                    ))}
+                  </div>
+                  <label className="mc-toggle">
+                    <input type="checkbox" checked={music} onChange={(e) => setMusic(e.target.checked)} />
+                    <span className="mc-switch" aria-hidden />
+                    Background music (auto-ducked under your voice)
+                  </label>
+                </div>
+              </section>
+
+              <div className="mc-cta">
+                <button type="button" className="mc-btn mc-btn-magic mc-btn-xl" onClick={go} disabled={!ready}>
+                  <Icon name="auto_awesome" size={22} fill={1} />
+                  Generate reel, carousel &amp; caption
+                </button>
+                <p>Usually under two minutes · nothing is posted until you say so</p>
+              </div>
+
+              <section className="mc-what">
+                {[
+                  { icon: 'content_cut', title: 'Dead air removed', text: 'Pauses and ums cut into tight jump cuts.' },
+                  { icon: 'zoom_in', title: 'Punch-in zooms', text: 'Every cut changes framing, like a second camera.' },
+                  { icon: 'closed_caption', title: 'Word-pop captions', text: 'Big, timed, highlighted — readable on mute.' },
+                  { icon: 'music_note', title: 'Music & SFX', text: 'A bed that ducks under your voice, whooshes on hits.' },
+                  { icon: 'view_carousel', title: 'Carousel', text: 'Swipeable cards written from the same moment.' },
+                  { icon: 'tag', title: 'Caption & hashtags', text: 'Hook, post copy and SRT files, ready to paste.' },
+                ].map((f) => (
+                  <div key={f.title} className="mc-feature">
+                    <Icon name={f.icon} size={20} />
+                    <strong>{f.title}</strong>
+                    <span>{f.text}</span>
+                  </div>
+                ))}
+              </section>
+            </>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
+
+function ProgressView({ phase, preview, look }: { phase: Extract<Phase, { kind: 'working' }>; preview: string; look: PressStyleId }) {
+  const at = STAGES.findIndex((s) => s.id === phase.stage);
+  const card = LOOKS.find((l) => l.id === look);
+  return (
+    <div className="mc-progress">
+      <div className="mc-phone mc-phone-working">
+        {preview ? <video src={preview} muted autoPlay loop playsInline className="mc-phone-media" /> : <div className="mc-phone-media mc-shimmer" />}
+        <div className="mc-scan" aria-hidden />
+        <div className="mc-phone-badge"><Icon name="auto_awesome" size={14} fill={1} /> {card?.name}</div>
+      </div>
+      <div className="mc-stages">
+        <h2>Making your reel…</h2>
+        <ol>
+          {STAGES.map((stage, index) => {
+            const state = index < at ? 'done' : index === at ? 'active' : 'todo';
+            return (
+              <li key={stage.id} className={`mc-stage is-${state}`}>
+                <span className="mc-stage-dot">
+                  {state === 'done' ? <Icon name="check" size={16} /> : state === 'active' ? <span className="mc-spinner" /> : <Icon name={stage.icon} size={16} />}
+                </span>
+                <div>
+                  <strong>{stage.label}</strong>
+                  {state === 'active' && phase.detail && <span>{phase.detail}</span>}
+                  {state === 'active' && typeof phase.pct === 'number' && (
+                    <div className="mc-bar"><i style={{ width: `${Math.max(4, Math.min(100, phase.pct))}%` }} /></div>
+                  )}
+                </div>
+              </li>
+            );
+          })}
+        </ol>
+        <p className="mc-hint">You can leave this screen — the render keeps going on the server.</p>
+      </div>
+    </div>
+  );
+}
+
+function LookPreview({ kind }: { kind: LookCard['preview'] }) {
+  return (
+    <div className={`mc-lp mc-lp-${kind}`} aria-hidden>
+      <div className="mc-lp-bg" />
+      {kind === 'bold' && <div className="mc-lp-cap"><b>STOP</b> <em>SCROLLING</em></div>}
+      {kind === 'box' && <div className="mc-lp-cap">THIS <mark>CHANGES</mark></div>}
+      {kind === 'product' && <div className="mc-lp-cap">MEET <mark>THE APP</mark></div>}
+      {kind === 'clean' && <div className="mc-lp-cap">Here’s how it <em>works</em></div>}
+      {kind === 'editorial' && <div className="mc-lp-cap">the <i>quiet</i> part</div>}
+      {kind === 'minimal' && <div className="mc-lp-cap">Shot on a Tuesday morning.</div>}
+    </div>
+  );
+}
+
+function Result({ job, onNew, onRestyle }: { job: PressJob; onNew: () => void; onRestyle: (id: PressStyleId) => void }) {
+  const store = useStore();
+  const bundle = job.bundle!;
+  const [tab, setTab] = useState<'caption' | 'carousel' | 'files'>('caption');
+  const { body, tags } = splitCaption(bundle.caption || '');
+  const [caption, setCaption] = useState(body);
+  const [hashtags, setHashtags] = useState(tags.join(' '));
+  const styleName = LOOKS.find((l) => l.id === job.styleId)?.name || 'Reel';
+  const base = slug(bundle.title || job.sourceTitle);
+  const reelDetail = job.steps.find((s) => s.id === 'reel')?.detail;
+  const [deck, setDeck] = useState(bundle.deck);
+
+  const copy = async (text: string, what: string) => {
+    try {
+      await navigator.clipboard.writeText(text);
+      notify.ok(`${what} copied.`);
+    } catch {
+      notify.bad('Copy failed — select the text instead.');
+    }
+  };
+
+  const publish = () => {
+    const video = store.videos.find((v) => v.id === bundle.clipVideoId);
+    store.setActiveDraft({
+      id: `draft_${Date.now()}`,
+      title: bundle.title || job.sourceTitle,
+      sourceVideo: {
+        id: bundle.clipVideoId,
+        title: bundle.title || job.sourceTitle,
+        file_url: bundle.fileUrl,
+        duration: bundle.duration,
+        thumbnail_url: video?.thumbnail_url,
+      },
+      publishing: {
+        caption: caption.trim(),
+        hashtags: hashtags.split(/\s+/).map((t) => t.trim()).filter(Boolean).map((t) => (t.startsWith('#') ? t : `#${t}`)),
+        platforms: ['instagram'],
+      },
+      step: 'publish',
+      updatedAt: new Date().toISOString(),
+    });
+    selectCut(bundle.clipVideoId);
+    navigate('publish-schedule');
+  };
+
+  return (
+    <div className="mc-wrap mc-result">
+      <header className="mc-result-head">
+        <div>
+          <span className="mc-pill mc-pill-ok"><Icon name="check_circle" size={14} fill={1} /> Ready to publish</span>
+          <h1 className="mc-result-title">{bundle.title || job.sourceTitle}</h1>
+          <p className="mc-sub">{styleName}{reelDetail ? ` · ${reelDetail}` : ''}</p>
+        </div>
+        <div className="mc-row">
+          <button type="button" className="mc-btn mc-btn-ghost" onClick={onNew}><Icon name="add" size={18} /> New</button>
+          <button type="button" className="mc-btn mc-btn-magic" onClick={publish}><Icon name="send" size={18} /> Publish</button>
+        </div>
+      </header>
+
+      <div className="mc-result-grid">
+        <div className="mc-phone">
+          <video src={bundle.fileUrl} controls autoPlay muted loop playsInline className="mc-phone-media" />
+        </div>
+
+        <div className="mc-panel mc-result-panel">
+          <div className="mc-tabs" role="tablist">
+            {([
+              ['caption', 'Caption', 'notes'],
+              ['carousel', `Carousel${deck ? ` · ${deck.slides.length}` : ''}`, 'view_carousel'],
+              ['files', 'Downloads', 'download'],
+            ] as const).map(([id, label, icon]) => (
+              <button key={id} type="button" role="tab" aria-selected={tab === id} className={`mc-tab ${tab === id ? 'is-on' : ''}`} onClick={() => setTab(id)}>
+                <Icon name={icon} size={16} /> {label}
+              </button>
+            ))}
+          </div>
+
+          {tab === 'caption' && (
+            <div className="mc-fields">
+              {bundle.hook && (
+                <div className="mc-field">
+                  <div className="mc-field-head"><span>Hook</span><button type="button" onClick={() => copy(bundle.hook, 'Hook')}><Icon name="content_copy" size={14} /></button></div>
+                  <p className="mc-hook">{bundle.hook}</p>
+                </div>
+              )}
+              <div className="mc-field">
+                <div className="mc-field-head"><span>Caption</span><button type="button" onClick={() => copy(`${caption}\n\n${hashtags}`.trim(), 'Caption')}><Icon name="content_copy" size={14} /></button></div>
+                <textarea className="mc-textarea" rows={7} value={caption} onChange={(e) => setCaption(e.target.value)} />
+              </div>
+              <div className="mc-field">
+                <div className="mc-field-head"><span>Hashtags</span><button type="button" onClick={() => copy(hashtags, 'Hashtags')}><Icon name="content_copy" size={14} /></button></div>
+                <input className="mc-input" value={hashtags} onChange={(e) => setHashtags(e.target.value)} placeholder="#creator #reels" />
+              </div>
+              {bundle.engineSource === 'local' && (
+                <p className="mc-hint">Written from your transcript. Add an AI key in Settings for sharper hooks and copy.</p>
+              )}
+            </div>
+          )}
+
+          {tab === 'carousel' && (
+            deck ? (
+              <div className="mc-deck">
+                <PressDeck
+                  deck={deck}
+                  title={bundle.title || job.sourceTitle}
+                  onSaveSlides={async (slides) => {
+                    const saved = await api.savePressDeck(job.id, slides);
+                    if (saved.bundle?.deck) setDeck(saved.bundle.deck);
+                  }}
+                />
+              </div>
+            ) : (
+              <p className="mc-hint">No carousel came back for this clip.</p>
+            )
+          )}
+
+          {tab === 'files' && (
+            <div className="mc-files">
+              <a className="mc-file" href={bundle.fileUrl} download={`${base}.mp4`}>
+                <Icon name="movie" size={20} /><div><strong>Reel · MP4</strong><span>1080×1920 · {pressTimecode(bundle.duration)} · {Math.max(1, Math.round(bundle.bytes / 1048576))} MB</span></div><Icon name="download" size={18} />
+              </a>
+              {bundle.srt && (
+                <button type="button" className="mc-file" onClick={() => saveText(bundle.srt, `${base}.srt`, 'application/x-subrip')}>
+                  <Icon name="subtitles" size={20} /><div><strong>Captions · SRT</strong><span>Timed to the finished cut</span></div><Icon name="download" size={18} />
+                </button>
+              )}
+              {bundle.vtt && (
+                <button type="button" className="mc-file" onClick={() => saveText(bundle.vtt, `${base}.vtt`, 'text/vtt')}>
+                  <Icon name="closed_caption" size={20} /><div><strong>Captions · VTT</strong><span>For web players</span></div><Icon name="download" size={18} />
+                </button>
+              )}
+              <button type="button" className="mc-file" onClick={() => saveText(`${caption}\n\n${hashtags}`.trim(), `${base}-caption.txt`, 'text/plain')}>
+                <Icon name="description" size={20} /><div><strong>Caption · TXT</strong><span>Post copy and hashtags</span></div><Icon name="download" size={18} />
+              </button>
+            </div>
+          )}
+
+          <div className="mc-after">
+            <span className="mc-label">Not quite it?</span>
+            <div className="mc-chips">
+              <button type="button" className="mc-chip" onClick={() => { selectCut(bundle.clipVideoId); navigate('smart-editor', { videoId: bundle.clipVideoId }); }}>
+                <Icon name="tune" size={14} /> Fine-tune in Editor
+              </button>
+              {LOOKS.filter((l) => l.id !== job.styleId).slice(0, 3).map((l) => (
+                <button type="button" key={l.id} className="mc-chip" onClick={() => onRestyle(l.id)}>
+                  <Icon name="auto_awesome" size={14} /> Try {l.name}
+                </button>
+              ))}
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
