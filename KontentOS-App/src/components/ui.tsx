@@ -160,19 +160,19 @@ type BtnVariant = 'primary' | 'secondary' | 'ghost' | 'soft' | 'danger';
 type BtnSize = 'sm' | 'md';
 
 const btnBase =
-  'inline-flex items-center justify-center gap-2 rounded-btn font-body font-medium tracking-[-0.01em] transition-all duration-150 ease-out active:scale-[0.98] kt-focus cursor-pointer select-none whitespace-nowrap';
+  'inline-flex items-center justify-center gap-2 rounded-btn font-body font-medium transition-colors duration-100 ease-out kt-focus cursor-pointer select-none whitespace-nowrap';
 
 const btnVariants: Record<BtnVariant, string> = {
-  primary: 'kt-btn-primary bg-primary text-on-primary hover:bg-primary-hover',
-  secondary: 'kt-btn-secondary bg-surface text-ink border border-line hover:bg-app hover:border-ink-muted',
+  primary: 'kt-btn-primary bg-primary text-on-primary font-semibold hover:bg-primary-hover',
+  secondary: 'kt-btn-secondary bg-surface-2 text-ink border border-line hover:bg-surface-3 hover:border-line-strong',
   ghost: 'bg-transparent text-ink-muted hover:text-ink hover:bg-surface-2',
   soft: 'bg-primary-soft text-primary hover:bg-primary-soft/80',
   danger: 'bg-danger/10 text-danger-ink border border-danger/30 hover:bg-danger/20',
 };
 
 const btnSizes: Record<BtnSize, string> = {
-  sm: 'text-[12.5px] px-3 py-1.5',
-  md: 'text-[13.5px] px-4 py-2',
+  sm: 'text-[12.5px] h-7 px-2.5',
+  md: 'text-[13.5px] h-9 px-3.5',
 };
 
 export function Button({
@@ -435,35 +435,21 @@ export function PageHeader({
   className?: string;
 }) {
   return (
-    <header className={`kt-page-head relative pb-6 pt-2 sm:pt-4 ${className}`}>
-      <div className="relative flex flex-col gap-5 sm:flex-row sm:items-end sm:justify-between">
+    <header className={`kt-page-head relative mb-2 pb-6 pt-1 ${className}`}>
+      <div className="relative flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
         <div className="min-w-0 max-w-3xl">
-          <div className="kt-hero-in" style={heroDelay(0)}>
-            <span className="kt-page-chip">
-              {icon && <Icon name={icon} size={15} />}
-              {eyebrow}
-            </span>
+          <div className="flex items-center gap-1.5 text-[12.5px] text-ink-dim">
+            {icon && <Icon name={icon} size={15} />}
+            {eyebrow}
           </div>
-          <h1
-            className="kt-hero-title mt-3 break-words font-display text-[28px] font-bold leading-[1.08] tracking-[-0.035em] text-balance text-ink sm:text-[38px] kt-hero-in"
-            style={heroDelay(60)}
-          >
+          <h1 className="kt-hero-title mt-2 break-words text-[26px] font-semibold leading-[1.15] tracking-[-0.025em] text-balance text-ink sm:text-[30px]">
             {title}
           </h1>
           {description && (
-            <p
-              className="mt-3 max-w-2xl text-[15px] leading-relaxed text-ink-muted kt-hero-in"
-              style={heroDelay(120)}
-            >
-              {description}
-            </p>
+            <p className="mt-2 max-w-[62ch] text-[14px] leading-relaxed text-ink-muted">{description}</p>
           )}
         </div>
-        {actions && (
-          <div className="flex shrink-0 flex-wrap items-center gap-2 sm:justify-end kt-hero-in" style={heroDelay(160)}>
-            {actions}
-          </div>
-        )}
+        {actions && <div className="flex shrink-0 flex-wrap items-center gap-2 sm:justify-end">{actions}</div>}
       </div>
     </header>
   );

@@ -179,7 +179,7 @@ export function AuthScreen({ onSignedIn }: { onSignedIn: (user: User) => void })
           <ol className="mt-6 grid max-w-[560px] gap-3 sm:grid-cols-3">
             {STEPS.map((step) => (
               <li key={step.n} className="rounded-card border border-line bg-surface/70 p-3">
-                <span className="flex h-6 w-6 items-center justify-center rounded-[7px] bg-[var(--accent)] text-[11.5px] font-bold text-white">
+                <span className="flex h-6 w-6 items-center justify-center rounded-[6px] bg-[var(--accent)] text-[11.5px] font-bold text-[var(--on-accent)]">
                   {step.n}
                 </span>
                 <p className="mt-2 text-[13px] font-semibold text-ink">{step.title}</p>

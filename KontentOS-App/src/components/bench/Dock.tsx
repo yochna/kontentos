@@ -116,16 +116,16 @@ export function Dock({
         )}
       </div>
 
-      <div className="flex h-[44px] items-center gap-3 px-4">
+      <div className="flex h-[36px] items-center gap-3 px-3">
         <button
           type="button"
           onClick={onOpenDeck}
-          className="kt-focus kt-command-trigger flex h-8 min-w-[220px] items-center gap-2 rounded-[9px] border border-line bg-surface-2 px-3 text-[13px] text-ink-dim transition-colors hover:border-line-strong hover:text-ink"
+          className="kt-focus kt-command-trigger flex h-[26px] min-w-[220px] items-center gap-2 rounded-[6px] border border-line bg-surface-2 px-2.5 text-[12.5px] text-ink-dim transition-colors hover:border-line-strong hover:text-ink"
           aria-label="Search and jump"
         >
-          <Icon name="search" size={16} />
+          <Icon name="search" size={15} />
           <span className="hidden flex-1 text-left sm:inline">Search or jump to…</span>
-          <kbd className="rounded-[5px] border border-line-strong bg-surface px-1.5 font-body text-[11px] font-semibold text-ink-muted">⌘K</kbd>
+          <kbd className="rounded-[4px] border border-line-strong bg-surface px-1 font-body text-[10.5px] font-semibold text-ink-muted">⌘K</kbd>
         </button>
 
         <span className="h-4 w-px bg-line" />
@@ -191,7 +191,7 @@ export function Dock({
         <button
           type="button"
           onClick={onToggleTheme}
-          aria-label={theme === 'dark' ? 'Switch to daylight' : 'Switch to the dark room'}
+          aria-label={theme === 'dark' ? 'Switch to light mode' : 'Switch to dark mode'}
           className="kt-focus grid h-6 w-6 place-items-center rounded-[5px] text-ink-dim transition-colors hover:bg-surface-2 hover:text-ink"
         >
           <Icon name={theme === 'dark' ? 'light_mode' : 'dark_mode'} size={15} />
