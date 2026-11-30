@@ -644,14 +644,14 @@ export default function StaticGenerator() {
   return (
     <div className="p-6 md:p-8 space-y-6 max-w-7xl mx-auto font-body">
       {/* Bench-scale station header */}
-      <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-4 border-b border-line pb-5">
+      <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 pb-2 pt-2">
         <div>
-          <Eyebrow>Cut · Card</Eyebrow>
-          <h1 className="mt-1 font-display text-[21px] font-bold leading-tight text-ink sm:text-[24px]">
-            Card studio
+          <span className="kt-page-chip"><Icon name="view_carousel" size={15} />Carousel studio</span>
+          <h1 className="mt-3 font-display text-[28px] font-bold leading-[1.08] tracking-[-0.035em] text-ink sm:text-[38px]">
+            Design a carousel
           </h1>
-          <p className="text-[13px] text-ink-muted mt-1.5 max-w-2xl">
-            Turn one insight into a static slide post: layout, type and caption, exported as an image you can post.
+          <p className="text-[15px] text-ink-muted mt-3 max-w-2xl leading-relaxed">
+            Turn one idea into slide posts: pick a layout, write the copy and export images ready to post.
           </p>
         </div>
 

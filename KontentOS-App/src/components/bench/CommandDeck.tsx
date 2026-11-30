@@ -95,15 +95,15 @@ export function CommandDeck({
         rows: [
           { key: 'act-intake', label: 'Upload footage', detail: 'Start a cut from a file', icon: 'file_upload', run: onIntake },
           { key: 'act-tour', label: 'Take the tour', detail: 'A thirty-second walkthrough', icon: 'help', run: onTour },
-          { key: 'act-clear', label: 'Clear the bench', detail: 'Put the lit cut down', icon: 'highlight_off', run: () => selectCut(null) },
+          { key: 'act-clear', label: 'Clear selection', detail: 'Deselect the current clip', icon: 'highlight_off', run: () => selectCut(null) },
           {
             key: 'act-theme',
             label: theme === 'dark' ? 'Open the daylight' : 'Close into the dark room',
-            detail: 'Switch the room lighting',
+            detail: 'Switch between light and dark',
             icon: theme === 'dark' ? 'light_mode' : 'dark_mode',
             run: onToggleTheme,
           },
-          { key: 'act-signout', label: 'Sign out', detail: 'End this session on the bench', icon: 'logout', run: onSignOut },
+          { key: 'act-signout', label: 'Sign out', detail: 'End this session', icon: 'logout', run: onSignOut },
         ],
       },
     ],

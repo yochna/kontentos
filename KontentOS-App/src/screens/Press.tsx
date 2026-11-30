@@ -854,10 +854,10 @@ export default function Press() {
       />
 
       <PageHeader
-        eyebrow="In · Export"
+        eyebrow="Batch export"
         icon="print"
-        title="One click out: the reel, the cards and the caption files"
-        description="Pick a take and an edit style. The press finds the span, directs real shot changes, renders the reel and writes the copy, deck and caption files — one button instead of four screens."
+        title="Batch export"
+        description="Advanced Magic Click: pick a clip and a style, steer the AI director, and download the reel, carousel and caption files as one bundle — one button instead of four screens."
         actions={
           <>
             {job && job.status === 'running' && (
@@ -912,7 +912,7 @@ export default function Press() {
                   <EmptyState
                     compact
                     icon="smart_display"
-                    title="Nothing on the bench to press"
+                    title="No clips yet"
                     body="The press cuts from a take that is already uploaded and already transcribed. Bring one in and the button becomes live."
                     action={
                       <div className="flex flex-wrap items-center justify-center gap-2">

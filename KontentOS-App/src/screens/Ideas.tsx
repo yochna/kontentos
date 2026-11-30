@@ -184,24 +184,16 @@ export default function Ideas() {
   return (
     <PageShell>
       {/* Spark engine banner */}
-      <Card className="kt-sheen mb-6 overflow-hidden p-6 relative sm:p-8">
-        <div className="kt-signal" aria-hidden="true">
-          <span />
-          <span />
-          <span />
-          <span />
-          <span />
-        </div>
+      <Card className="mb-6 overflow-hidden p-6 relative sm:p-8">
         <div className="relative flex flex-col lg:flex-row lg:items-center justify-between gap-5">
           <div className="max-w-2xl">
-            <Eyebrow icon="auto_awesome">In · Ideas</Eyebrow>
-            <h1 className="kt-hero-title mt-2 font-display text-[26px] font-bold leading-[1.1] tracking-[-0.02em] text-ink sm:text-[34px]">
+            <span className="kt-page-chip"><Icon name="lightbulb" size={15} />Ideas</span>
+            <h1 className="kt-hero-title mt-3 font-display text-[28px] font-bold leading-[1.08] tracking-[-0.035em] text-ink sm:text-[38px]">
               What should you create next?
             </h1>
-            <p className="mt-1.5 text-ink-muted text-[13px] leading-relaxed">
-              Give it a topic and KontentOS writes the angles, hooks and three-beat scripts — in the
-              voice from your Kit, on the engine you picked in the Room. The suggestions start with
-              your own niche and archive. Nothing here is scored against live audience data.
+            <p className="mt-3 text-ink-muted text-[15px] leading-relaxed">
+              Type a topic and get angles, hooks and three-beat scripts written in your brand voice,
+              starting from your own niche and past clips.
             </p>
 
             {/* Keyword / Topic input */}

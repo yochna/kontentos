@@ -2,7 +2,8 @@ import { useMemo } from 'react';
 import { Icon } from '@/lib/icons';
 import { Button, Card, Eyebrow, PageHeader, PageShell, Reveal, StatusPill } from '@/components/ui';
 import { useDisplayProfile, useStore } from '@/lib/store';
-import { type ScreenId } from '@/lib/nav';
+import { type ScreenId, navigate as go } from '@/lib/nav';
+import { formatDuration, selectCut } from '@/lib/bench';
 
 function dayKey(d: Date): string {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
@@ -12,7 +13,7 @@ const WEEKDAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 
 export default function CommandCenter() {
   const profile = useDisplayProfile();
-  const { videos, scheduled, activeDraft, navigate, savedIdeas } = useStore();
+  const { videos, scheduled, history, activeDraft, navigate, savedIdeas } = useStore();
   const firstName = profile.name.split(' ')[0] || 'there';
   const greeting = new Date().getHours() < 12 ? 'Good morning' : new Date().getHours() < 18 ? 'Good afternoon' : 'Good evening';
 
@@ -41,8 +42,8 @@ export default function CommandCenter() {
         phase: 'Step 2 · Upload',
         icon: 'smart_display',
         title: 'Upload footage',
-        headline: hasVideos ? `${videos.length} clip${videos.length === 1 ? '' : 's'} on the bench` : 'No footage yet',
-        meta: hasVideos ? 'Ready to cut' : 'Drop a video anywhere on the bench',
+        headline: hasVideos ? `${videos.length} clip${videos.length === 1 ? '' : 's'} uploaded` : 'No footage yet',
+        meta: hasVideos ? 'Ready to cut' : 'Drop a video anywhere to upload',
         screenId: 'raw-reel' as ScreenId,
         done: hasVideos,
       },
@@ -96,28 +97,135 @@ export default function CommandCenter() {
     });
   }, [scheduled]);
 
+  const ready = videos.filter((v) => v.status === 'ready' && v.media_available !== false);
+  const reels = ready.filter((v) => v.aspect_ratio === '9:16' && /·/.test(v.title));
+  const published = history.filter((h) => h.status === 'published').length;
+  const recent = ready.slice(0, 8);
+  const stats = [
+    { label: 'Clips uploaded', value: videos.length, icon: 'video_library', to: 'raw-reel' as ScreenId },
+    { label: 'Reels made', value: reels.length, icon: 'movie', to: 'content-library' as ScreenId },
+    { label: 'Scheduled', value: scheduled.filter((p) => p.status !== 'published').length, icon: 'event_upcoming', to: 'calendar' as ScreenId },
+    { label: 'Published', value: published, icon: 'task_alt', to: 'analytics' as ScreenId },
+  ];
+  const openClip = (id: string) => {
+    selectCut(id);
+    go('create', { videoId: id });
+  };
+
   return (
     <PageShell className="space-y-10">
       <PageHeader
         eyebrow={`${greeting}, ${firstName}`}
-        icon="space_dashboard"
-        title="Your studio"
-        description="Everything you’re making this week, in one place."
+        icon="waving_hand"
+        title="What are we making today?"
+        description="Your clips, reels and schedule in one place."
+        actions={
+          <>
+            <Button variant="secondary" icon="upload" onClick={() => navigate('raw-reel')}>Upload</Button>
+            <Button icon="auto_awesome" onClick={() => navigate('create')}>Magic Click</Button>
+          </>
+        }
       />
+
+      {/* Hero action */}
+      <Reveal variant="fade">
+        <section className="kt-home-hero">
+          <div className="kt-home-hero__copy">
+            <span className="kt-home-hero__tag"><Icon name="auto_awesome" size={15} fill={1} /> Magic Click</span>
+            <h2>Turn one clip into a reel, a carousel and a caption.</h2>
+            <p>Jump cuts, punch-in zooms, word-by-word captions and music, done for you. Review it, then publish.</p>
+            <div className="kt-home-hero__actions">
+              <button type="button" className="kt-home-hero__btn" onClick={() => navigate('create')}>
+                <Icon name="video_call" size={19} /> Start with a clip
+              </button>
+              {ready[0] && (
+                <button type="button" className="kt-home-hero__link" onClick={() => openClip(ready[0].id)}>
+                  or use “{ready[0].title.slice(0, 34)}{ready[0].title.length > 34 ? '…' : ''}”
+                </button>
+              )}
+            </div>
+          </div>
+          <ol className="kt-home-hero__steps">
+            {[
+              ['upload', 'Upload', 'Any talking clip'],
+              ['style', 'Pick a look', 'Six edit styles'],
+              ['movie', 'Get the reel', 'Plus carousel & caption'],
+              ['send', 'Publish', 'Schedule or post'],
+            ].map(([icon, title, sub], i) => (
+              <li key={title}>
+                <span className="kt-home-hero__num">{i + 1}</span>
+                <Icon name={icon} size={18} />
+                <div><strong>{title}</strong><span>{sub}</span></div>
+              </li>
+            ))}
+          </ol>
+        </section>
+      </Reveal>
+
+      {/* Stats */}
+      <section className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+        {stats.map((s, i) => (
+          <Reveal key={s.label} delay={i * 60} className="h-full">
+            <button type="button" onClick={() => navigate(s.to)} className="kt-focus group h-full w-full text-left">
+              <Card hover className="flex h-full items-center gap-4 p-5 group-hover:border-line-strong">
+                <span className="grid h-11 w-11 shrink-0 place-items-center rounded-[12px] bg-surface-2 text-ink-muted group-hover:text-primary">
+                  <Icon name={s.icon} size={21} />
+                </span>
+                <div>
+                  <div className="font-display text-[28px] font-bold leading-none tracking-[-0.03em] text-ink">{s.value}</div>
+                  <div className="mt-1.5 text-[13px] font-medium text-ink-muted">{s.label}</div>
+                </div>
+              </Card>
+            </button>
+          </Reveal>
+        ))}
+      </section>
+
+      {/* Recent clips */}
+      <section>
+        <div className="mb-4 flex items-end justify-between">
+          <div>
+            <h2 className="font-display text-[22px] font-bold tracking-[-0.02em] text-ink">Recent clips</h2>
+            <p className="mt-1 text-[14px] text-ink-muted">Open one to turn it into a reel.</p>
+          </div>
+          <Button variant="ghost" size="sm" icon="grid_view" onClick={() => navigate('content-library')}>View library</Button>
+        </div>
+        {recent.length ? (
+          <div className="grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-4">
+            {recent.map((v) => (
+              <button key={v.id} type="button" onClick={() => openClip(v.id)} className="kt-focus kt-clip group text-left">
+                <div className="kt-clip__frame">
+                  <video src={`${v.file_url}#t=0.5`} muted playsInline preload="metadata" />
+                  <span className="kt-clip__time">{formatDuration(v.duration)}</span>
+                  {/·/.test(v.title) && <span className="kt-clip__badge">Reel</span>}
+                  <span className="kt-clip__play"><Icon name="auto_awesome" size={18} fill={1} /></span>
+                </div>
+                <div className="mt-2.5 truncate text-[14px] font-semibold text-ink group-hover:text-primary">{v.title}</div>
+                <div className="text-[12.5px] text-ink-dim">{new Date(v.created_at).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })}{v.aspect_ratio ? ` · ${v.aspect_ratio}` : ''}</div>
+              </button>
+            ))}
+          </div>
+        ) : (
+          <button type="button" onClick={() => navigate('create')} className="kt-focus w-full rounded-card border border-dashed border-line-strong bg-surface p-10 text-center hover:border-primary">
+            <Icon name="video_call" size={28} className="text-primary" />
+            <div className="mt-2 font-semibold text-ink">No clips yet</div>
+            <div className="text-[13.5px] text-ink-muted">Upload your first video and Magic Click will edit it.</div>
+          </button>
+        )}
+      </section>
 
       {/* Pipeline */}
       <section>
         <Reveal variant="fade">
           <div className="flex items-end justify-between mb-4">
             <div>
-              <h2 className="font-display text-[24px] text-ink">Your workflow</h2>
-              <p className="text-[13px] text-ink-muted mt-0.5">Pick up where you left off.</p>
+              <h2 className="font-display text-[22px] font-bold tracking-[-0.02em] text-ink">Your workflow</h2>
+              <p className="text-[14px] text-ink-muted mt-1">Pick up where you left off.</p>
             </div>
             <span className="text-[13px] text-ink-dim">Idea → Upload → Edit → Publish</span>
           </div>
         </Reveal>
         {/* Travelling light along the workflow spine — the four phases below are one continuous run. */}
-        <div aria-hidden className="kt-rail h-[2px] rounded-full bg-line mb-5" />
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
           {dynamicPipeline.map((p, i) => (
             <Reveal key={p.phase} delay={i * 80} className="h-full">
@@ -156,8 +264,8 @@ export default function CommandCenter() {
         <Reveal variant="fade">
           <div className="flex items-end justify-between mb-4">
             <div>
-              <h2 className="font-display text-[24px] text-ink">Publishing week</h2>
-              <p className="text-[13px] text-ink-muted mt-0.5">What’s scheduled and which days are still open.</p>
+              <h2 className="font-display text-[22px] font-bold tracking-[-0.02em] text-ink">This week</h2>
+              <p className="text-[14px] text-ink-muted mt-1">What’s scheduled and which days are still open.</p>
             </div>
             <Button variant="ghost" size="sm" icon="calendar_today" onClick={() => navigate('calendar')}>
               Open calendar

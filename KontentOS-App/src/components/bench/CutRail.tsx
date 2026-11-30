@@ -162,13 +162,13 @@ export function CutRail({
       {!expanded && (
         <div className="flex items-center gap-2 px-3 py-1.5">
           <span className="kt-eyebrow hidden shrink-0 sm:block">
-            On the bench
+            Current clip
           </span>
 
           {cuts.length === 0 ? (
             <>
               <span className="min-w-0 flex-1 truncate text-[12.5px] text-ink-muted">
-                {intakeBusy ? 'Uploading the footage…' : 'Nothing on the bench yet. Drop a video anywhere, or choose one.'}
+                {intakeBusy ? 'Uploading your video…' : 'No clips yet. Drop a video anywhere, or upload one.'}
               </span>
               <Button
                 size="sm"
@@ -211,7 +211,7 @@ export function CutRail({
                     )}
                   </>
                 ) : (
-                  <span className="truncate text-ink-muted">No cut lit. Pick one with the arrows, or open the bench.</span>
+                  <span className="truncate text-ink-muted">No clip selected. Pick one with the arrows.</span>
                 )}
               </span>
               <span className="hidden shrink-0 font-mono text-[11px] text-ink-dim sm:block">
@@ -253,13 +253,13 @@ export function CutRail({
         <>
       <div className="flex items-center gap-3 px-3 pt-2">
         <span className="kt-eyebrow hidden shrink-0 sm:block">
-          On the bench
+          Current clip
         </span>
         <ToggleGroup
           variant="none"
           value={filter}
           onValueChange={(v) => setFilter((v || 'all') as Filter)}
-          aria-label="Filter the bench by ledger stage"
+          aria-label="Filter clips by stage"
           className="kt-chipstrip flex min-w-0 flex-1 items-center gap-1 overflow-x-auto"
         >
           <Chip label="all" count={cuts.length} value="all" />
@@ -293,7 +293,7 @@ export function CutRail({
         <div
           ref={stripRef}
           role="toolbar"
-          aria-label="Cuts on the bench"
+          aria-label="Your clips"
           aria-orientation="horizontal"
           onKeyDown={(e) => {
             if (e.key === 'ArrowRight') {
@@ -394,14 +394,14 @@ export function CutRail({
             }}
           >
             <Icon name="delete" size={14} />
-            Delete from the bench
+            Delete clip
           </DropdownMenuItem>
         </DropdownMenuContent>
       </DropdownMenu>
 
       <AlertDialog open={!!confirming} onOpenChange={(open) => !open && setConfirming(null)}>
         <AlertDialogContent>
-          <AlertDialogTitle>Delete “{confirming?.title}” from the bench?</AlertDialogTitle>
+          <AlertDialogTitle>Delete “{confirming?.title}”?</AlertDialogTitle>
           <AlertDialogDescription>
             The record, its transcript and its caption files go with it. A post you already marked as
             published keeps its record in the ledger.

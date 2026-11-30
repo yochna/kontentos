@@ -2520,9 +2520,9 @@ function Header({
 }) {
   return (
     <PageHeader
-      eyebrow="Cut · Editor · Multi-track"
+      eyebrow="Video editor"
       icon="content_cut"
-      title={hasProject && title ? title : 'Cut & caption on the timeline'}
+      title={hasProject && title ? title : 'Edit your video'}
       className="mb-6"
       actions={
         hasProject && (

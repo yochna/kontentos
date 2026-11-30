@@ -23,24 +23,24 @@ function PressPreview() {
   return (
     <div aria-hidden className="relative mt-8 hidden items-end gap-4 sm:flex">
       {/* The reel: 9:16, with the caption burned into the lower third. */}
-      <div className="relative aspect-[9/16] w-[148px] shrink-0 overflow-hidden rounded-[18px] border border-line bg-surface-2 shadow-[var(--shadow-2)]">
-        <span className="kt-graph absolute inset-0" />
-        <span className="absolute left-2.5 top-2.5 rounded-btn border border-line bg-surface/80 px-1.5 py-0.5 font-mono text-[9px] tracking-wider text-ink-dim">
-          REEL · 9:16
+      <div className="relative aspect-[9/16] w-[148px] shrink-0 overflow-hidden rounded-[20px] border-[5px] border-[#050507] bg-[#2b2f3d] shadow-[var(--shadow-2)]">
+        <span className="absolute left-1/2 top-[34%] h-[38px] w-[38px] -translate-x-1/2 rounded-full bg-white/15" />
+        <span className="absolute bottom-0 left-1/2 h-[42%] w-[96px] -translate-x-1/2 rounded-t-[48px] bg-white/10" />
+        <span className="absolute left-1/2 top-[12%] -translate-x-1/2 whitespace-nowrap rounded-[5px] bg-white px-1.5 py-0.5 text-[8.5px] font-black tracking-tight text-[#0b0b0f]" style={{ fontFamily: 'Montserrat, Inter, sans-serif' }}>
+          STOP EDITING FOR HOURS
         </span>
         <p
-          className="absolute inset-x-3 bottom-[22%] text-center font-display text-[15px] font-bold leading-[1.15] text-white"
-          style={{ textShadow: '0 0 3px #000, 0 0 3px #000, 0 1px 6px rgba(0,0,0,.8)' }}
+          className="absolute inset-x-2 bottom-[30%] text-center text-[15px] font-black leading-[1.05] text-white"
+          style={{ fontFamily: 'Montserrat, Inter, sans-serif', WebkitTextStroke: '3px #000', paintOrder: 'stroke fill' }}
         >
-          Film once.
-          <br />
-          Publish everywhere.
+          FILM <span className="text-[#FFE14D]">ONCE</span>
         </p>
+        <span className="absolute bottom-0 left-0 h-[4px] w-[58%] bg-[var(--accent)]" />
       </div>
 
       {/* A carousel card, with the lit word the real cards use. */}
       <div className="relative aspect-[4/5] w-[170px] shrink-0 -rotate-2 rounded-card border border-line bg-surface p-3.5 shadow-[var(--shadow-2)]">
-        <p className="font-mono text-[8.5px] tracking-[0.18em] text-primary">CAROUSEL</p>
+        <p className="text-[9px] font-bold uppercase tracking-[0.1em] text-primary">Carousel</p>
         <div className="mt-2.5 border-t border-line pt-4">
           <p className="font-display text-[19px] font-bold leading-[1.1] text-ink">
             One clip, <span className="text-primary">four</span> cards.
@@ -167,19 +167,19 @@ export function AuthScreen({ onSignedIn }: { onSignedIn: (user: User) => void })
 
       <div className="relative grid w-full max-w-[1080px] items-center gap-10 lg:grid-cols-[minmax(0,1fr)_400px] lg:gap-16">
         <section aria-label="What KontentOS does" className="order-2 lg:order-1">
-          <p className="font-mono text-[11px] tracking-[0.2em] text-primary">KONTENTOS · CUTTING ROOM</p>
+          <span className="kt-page-chip"><Icon name="auto_awesome" size={15} />Magic Click for creators</span>
           <h2 className="mt-3 max-w-[560px] font-display text-[30px] font-bold leading-[1.08] text-balance sm:text-[40px]">
             One clip in. A reel, a carousel and captions out.
           </h2>
           <p className="mt-4 max-w-[520px] text-[15px] leading-relaxed text-pretty text-ink-muted">
-            Upload a take, pick a style and press one button. KontentOS cuts the vertical reel, writes the cards and the
-            caption files, and hands them all back together.
+            Upload a clip and pick a style. KontentOS cuts the dead air, adds zooms, captions and music, writes the
+            carousel and the caption, and hands it all back ready to publish.
           </p>
 
           <ol className="mt-6 grid max-w-[560px] gap-3 sm:grid-cols-3">
             {STEPS.map((step) => (
               <li key={step.n} className="rounded-card border border-line bg-surface/70 p-3">
-                <span className="flex h-6 w-6 items-center justify-center rounded-full bg-ink font-mono text-[11px] font-bold text-app">
+                <span className="flex h-6 w-6 items-center justify-center rounded-[7px] bg-[var(--accent)] text-[11.5px] font-bold text-white">
                   {step.n}
                 </span>
                 <p className="mt-2 text-[13px] font-semibold text-ink">{step.title}</p>
@@ -191,18 +191,18 @@ export function AuthScreen({ onSignedIn }: { onSignedIn: (user: User) => void })
           <PressPreview />
 
           <p className="mt-6 text-[12.5px] text-ink-dim">
-            No footage handy? Sign in and press the built-in sample clip to watch a full run.
+            No footage handy? Sign in and try the built-in sample clip.
           </p>
         </section>
 
         <div className="kt-dialog kt-stagger relative order-1 w-full max-w-[400px] justify-self-center rounded-card border border-line bg-surface p-6 shadow-[var(--shadow-2)] lg:order-2">
           <div className="group mb-5 flex items-center gap-2.5">
-            <span className="kt-grow flex h-9 w-9 items-center justify-center rounded-btn bg-primary text-on-primary">
-              <Icon name="movie_filter" size={18} />
+            <span className="kt-logo flex h-9 w-9 items-center justify-center rounded-[10px] font-display text-[16px] font-extrabold text-white">
+              K
             </span>
             <div>
               <h1 className="font-display text-[19px] font-bold leading-tight">KontentOS</h1>
-              <p className="text-[12px] text-ink-dim">One bench. Raw in, scheduled out.</p>
+              <p className="text-[12px] text-ink-dim">Film once. Publish everywhere.</p>
             </div>
           </div>
 

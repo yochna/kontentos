@@ -195,10 +195,10 @@ export default function Calendar() {
   return (
     <PageShell className="animate-fade-in">
       <PageHeader
-        eyebrow="Out · Plan"
+        eyebrow="Calendar"
         icon="calendar_today"
-        title="Release calendar"
-        description="The dates you committed to. KontentOS keeps the plan and the caption; posting is still you."
+        title="Content calendar"
+        description="Everything you have scheduled, by day. Click a day to plan a post."
         actions={
           <>
             <div className="flex items-center rounded-btn border border-line bg-surface">
@@ -449,7 +449,7 @@ export default function Calendar() {
             <div className="flex items-center justify-between pb-3 border-b border-line mb-4">
               <div>
                 <span className="text-[11px] font-semibold tracking-[0.01em] text-ink-dim">
-                  Day Inspector
+                  Selected day
                 </span>
                 <h3 className="font-display text-[18px] font-bold text-ink">
                   {MONTH_NAMES[month]} {selectedDay}, {year}
@@ -465,9 +465,9 @@ export default function Calendar() {
                 <div className="w-10 h-10 rounded-full bg-surface-2 grid place-items-center text-ink-dim mx-auto mb-2.5">
                   <Icon name="event_available" size={20} />
                 </div>
-                <div className="text-[13.5px] font-semibold text-ink">No Drops Scheduled</div>
+                <div className="text-[13.5px] font-semibold text-ink">Nothing scheduled</div>
                 <p className="text-[12px] text-ink-muted mt-1 mb-4">
-                  Schedule your next reel to maintain cross-platform algorithmic momentum.
+                  Pick a time and schedule a post for this day.
                 </p>
                 <Button
                   size="sm"
@@ -508,7 +508,7 @@ export default function Calendar() {
 
             {upcomingQueue.length === 0 ? (
               <p className="text-[12.5px] text-ink-muted py-4 text-center">
-                Your queue is clear. Create and schedule reels to fill your distribution runway.
+                Nothing in the queue yet. Make a reel with Magic Click and schedule it.
               </p>
             ) : (
               <div className="divide-y divide-line/60">

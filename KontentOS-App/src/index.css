@@ -30,7 +30,7 @@
 
   --ink: #f5f5fa;
   --ink-muted: #b0b3c6;
-  --ink-dim: #8186a0;
+  --ink-dim: #8f94ad;
 
   --primary: #9d8cff;
   --primary-hover: #b4a7ff;
@@ -302,30 +302,8 @@ h4 {
   opacity: 0.6;
 }
 
-.kt-hero-title::after {
-  content: '';
-  display: block;
-  width: 32px;
-  height: 2px;
-  margin-top: 12px;
-  border-radius: 2px;
-  background: var(--primary);
-  opacity: 0.85;
-}
 
 /* Station page head: a quiet editorial masthead. The station glyph is almost invisible texture. */
-.kt-page-head {
-  background-image: none;
-  box-shadow: var(--shadow-1);
-}
-.kt-page-head::before {
-  content: '';
-  position: absolute;
-  inset: 0 auto 0 0;
-  width: 2px;
-  background: var(--primary);
-  opacity: 0.7;
-}
 .kt-page-head__wash {
   position: absolute;
   inset: 0;
@@ -431,12 +409,23 @@ h4 {
 
 /* Section labels are technical and small, but read as an editorial index rather than a shout. */
 .kt-eyebrow {
-  font-family: var(--font-mono);
-  font-size: 10.5px;
-  font-weight: 500;
-  letter-spacing: 0.14em;
+  font-family: var(--font-body);
+  font-size: 11.5px;
+  font-weight: 650;
+  letter-spacing: 0.07em;
   text-transform: uppercase;
   color: var(--ink-dim);
+}
+.kt-page-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 10px 4px 8px;
+  border-radius: 8px;
+  font-size: 12.5px;
+  font-weight: 650;
+  color: var(--accent);
+  background: var(--accent-soft);
 }
 
 /* Phase markers on the rail are landmarks: quiet by default, lit only in the current phase. */
@@ -1318,3 +1307,75 @@ h4 {
 }
 .kt-magic-btn:hover { background: var(--accent-hover); transform: translateY(-1px); }
 .kt-magic-btn.is-on { box-shadow: 0 0 0 2px var(--surface), 0 0 0 4px var(--accent); }
+
+/* ==========================================================================
+   Home dashboard
+   ========================================================================== */
+.kt-home-hero {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 28px;
+  padding: 32px;
+  border-radius: 22px;
+  background: #4a30d4;
+  color: var(--on-accent);
+}
+@media (min-width: 1024px) {
+  .kt-home-hero { grid-template-columns: 1.3fr 1fr; align-items: center; padding: 40px; }
+}
+.kt-home-hero__tag {
+  display: inline-flex; align-items: center; gap: 6px; padding: 5px 10px; border-radius: 8px;
+  font-size: 12.5px; font-weight: 700; background: rgba(255, 255, 255, 0.16);
+}
+.kt-home-hero h2 {
+  margin: 16px 0 10px;
+  font-family: var(--font-display);
+  font-size: clamp(26px, 3.2vw, 38px);
+  font-weight: 750;
+  line-height: 1.08;
+  letter-spacing: -0.03em;
+}
+.kt-home-hero p { margin: 0; max-width: 520px; font-size: 15.5px; line-height: 1.55; color: rgba(255, 255, 255, 0.9); }
+.kt-home-hero__actions { display: flex; flex-wrap: wrap; align-items: center; gap: 14px; margin-top: 24px; }
+.kt-home-hero__btn {
+  display: inline-flex; align-items: center; gap: 8px; height: 46px; padding: 0 20px; border-radius: 12px; border: 0;
+  font-size: 15px; font-weight: 700; color: #120c2e; background: #fff; cursor: pointer; transition: transform 0.15s;
+}
+.kt-home-hero__btn:hover { transform: translateY(-1px); }
+.kt-home-hero__btn:focus-visible, .kt-home-hero__link:focus-visible { outline: 2px solid #fff; outline-offset: 3px; }
+.kt-home-hero__link {
+  border: 0; background: none; padding: 0; color: inherit; font-size: 14px; font-weight: 600; opacity: 0.85; cursor: pointer;
+  text-decoration: underline; text-underline-offset: 3px;
+}
+.kt-home-hero__steps { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+.kt-home-hero__steps li {
+  position: relative; display: flex; align-items: center; gap: 10px; padding: 14px; border-radius: 14px;
+  background: rgba(255, 255, 255, 0.1); border: 1px solid rgba(255, 255, 255, 0.14);
+}
+.kt-home-hero__steps li > div { display: flex; flex-direction: column; min-width: 0; }
+.kt-home-hero__steps strong { font-size: 14px; font-weight: 700; }
+.kt-home-hero__steps span:not(.kt-home-hero__num) { font-size: 12.5px; opacity: 0.8; }
+.kt-home-hero__num {
+  position: absolute; top: 8px; right: 10px; font-size: 11px; font-weight: 700; opacity: 0.55;
+}
+
+.kt-clip { display: block; width: 100%; border-radius: 14px; }
+.kt-clip__frame {
+  position: relative; aspect-ratio: 4 / 5; overflow: hidden; border-radius: 14px;
+  background: #0b0b10; border: 1px solid var(--line);
+  transition: border-color 0.15s, transform 0.15s;
+}
+.kt-clip:hover .kt-clip__frame { border-color: var(--accent); transform: translateY(-2px); }
+.kt-clip__frame video { width: 100%; height: 100%; object-fit: cover; display: block; }
+.kt-clip__time, .kt-clip__badge {
+  position: absolute; bottom: 8px; padding: 3px 7px; border-radius: 6px; font-size: 11.5px; font-weight: 700;
+  color: #fff; background: rgba(0, 0, 0, 0.72);
+}
+.kt-clip__time { right: 8px; font-variant-numeric: tabular-nums; }
+.kt-clip__badge { left: 8px; background: var(--accent); }
+.kt-clip__play {
+  position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%) scale(0.9);
+  display: grid; place-items: center; width: 44px; height: 44px; border-radius: 999px;
+  color: var(--on-accent); background: var(--accent); opacity: 0; transition: opacity 0.15s, transform 0.15s;
+}
+.kt-clip:hover .kt-clip__play, .kt-clip:focus-visible .kt-clip__play { opacity: 1; transform: translate(-50%, -50%) scale(1); }
