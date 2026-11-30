@@ -13,11 +13,11 @@ import { readBench, writeSlot } from './workspace';
  */
 export type StationId = ScreenId;
 
-export type PhaseId = 'in' | 'cut' | 'out' | 'read';
+export type PhaseId = 'make' | 'edit' | 'publish' | 'grow';
 
 export interface StationMeta {
   id: StationId;
-  /** Machine-shop label: short enough to sit under a 44px key. */
+  /** Plain label shown in the sidebar. */
   label: string;
   icon: string;
   /** One line the inspector can show so a station explains itself before it is opened. */
@@ -27,62 +27,66 @@ export interface StationMeta {
 export interface Phase {
   id: PhaseId;
   label: string;
-  /** What the creator is doing to the cut in this phase, said plainly. */
+  /** What the creator is doing in this group, said plainly. */
   note: string;
   stations: StationMeta[];
 }
 
+/** Magic Click sits above the groups: it is the product's front door. */
+export const MAGIC_STATION: StationMeta = {
+  id: 'create',
+  label: 'Magic Click',
+  icon: 'auto_awesome',
+  hint: 'Upload a clip, pick a look — get a finished reel, carousel and caption.',
+};
+
 export const PHASES: Phase[] = [
   {
-    id: 'in',
-    label: 'In',
-    note: 'Find the angle, bring the footage onto the bench.',
+    id: 'make',
+    label: 'Create',
+    note: 'Find the idea and bring in footage.',
     stations: [
-      { id: 'ideas', label: 'Ideas', icon: 'auto_awesome', hint: 'Topics worth shooting.' },
-      { id: 'raw-reel', label: 'Upload', icon: 'smart_display', hint: 'Bring in your footage and read its transcript.' },
-      {
-        id: 'press',
-        label: 'Export',
-        icon: 'print',
-        hint: 'One click: a reel, the cards and the caption files.',
-      },
+      { id: 'home', label: 'Home', icon: 'space_dashboard', hint: 'Your week at a glance.' },
+      { id: 'ideas', label: 'Ideas', icon: 'lightbulb', hint: 'Topics worth shooting.' },
+      { id: 'raw-reel', label: 'Uploads', icon: 'video_library', hint: 'Your footage and transcripts.' },
     ],
   },
   {
-    id: 'cut',
-    label: 'Cut',
-    note: 'Trim it, caption it, give it a look.',
+    id: 'edit',
+    label: 'Edit',
+    note: 'Fine-tune the reel or build a carousel.',
     stations: [
-      { id: 'smart-editor', label: 'Editor', icon: 'content_cut', hint: 'Timeline, keyframes, captions.' },
-      { id: 'static-generator', label: 'Card', icon: 'photo_size_select_actual', hint: 'Slide-post studio.' },
+      { id: 'smart-editor', label: 'Video editor', icon: 'movie_edit', hint: 'Timeline, captions, effects.' },
+      { id: 'static-generator', label: 'Carousel studio', icon: 'view_carousel', hint: 'Design slide posts.' },
+      { id: 'press', label: 'Batch export', icon: 'stacks', hint: 'Advanced one-click with browser direction.' },
     ],
   },
   {
-    id: 'out',
-    label: 'Out',
-    note: 'Write the caption, set the date, let it go.',
+    id: 'publish',
+    label: 'Publish',
+    note: 'Write the caption, set the date, post it.',
     stations: [
-      { id: 'publish-schedule', label: 'Ship', icon: 'schedule_send', hint: 'Caption, platform, queue.' },
-      { id: 'calendar', label: 'Plan', icon: 'calendar_today', hint: 'The next two weeks.' },
-      { id: 'content-library', label: 'Vault', icon: 'grid_view', hint: 'Everything already made.' },
+      { id: 'publish-schedule', label: 'Publish', icon: 'send', hint: 'Caption, platform, schedule.' },
+      { id: 'calendar', label: 'Calendar', icon: 'calendar_month', hint: 'What goes out when.' },
+      { id: 'content-library', label: 'Library', icon: 'grid_view', hint: 'Everything you have made.' },
     ],
   },
   {
-    id: 'read',
-    label: 'Read',
-    note: 'What your own workspace has actually done.',
-    stations: [{ id: 'analytics', label: 'Pulse', icon: 'equalizer', hint: 'Your own numbers, counted honestly.' }],
+    id: 'grow',
+    label: 'Grow',
+    note: 'What your content has done.',
+    stations: [{ id: 'analytics', label: 'Analytics', icon: 'insights', hint: 'Your numbers.' }],
   },
 ];
 
-/** Utility stations live outside the phases — they tune the room, not the cut. */
+/** Utility stations live outside the groups. */
 export const UTILITY_STATIONS: StationMeta[] = [
-  { id: 'brand-kit', label: 'Kit', icon: 'palette', hint: 'Fonts, colours, logo lockups.' },
-  { id: 'settings', label: 'Room', icon: 'settings', hint: 'Account and workspace.' },
+  { id: 'brand-kit', label: 'Brand kit', icon: 'palette', hint: 'Colours, fonts, voice.' },
+  { id: 'settings', label: 'Settings', icon: 'settings', hint: 'Account and workspace.' },
 ];
 
 export const STATION_BY_ID: Record<string, StationMeta> = Object.fromEntries(
-  [...PHASES.flatMap((p) => p.stations), ...UTILITY_STATIONS, { id: 'home' as StationId, label: 'Desk', icon: 'space_dashboard', hint: 'The whole bench at once.' }].map(
+  [MAGIC_STATION, ...PHASES.flatMap((p) => p.stations), ...UTILITY_STATIONS].map(
     (s) => [s.id, s]
   )
 );
@@ -202,21 +206,21 @@ export function buildLedger(
 
   const raw: LedgerStep[] = [
     {
-      phase: 'in',
+      phase: 'make',
       label: 'Upload',
       state: 'done',
       detail: video.file_size ? `${fmtBytes(video.file_size)} on disk` : 'On the bench',
       station: 'raw-reel',
     },
     {
-      phase: 'cut',
+      phase: 'edit',
       label: 'Cut',
       state: onBench ? 'done' : 'next',
       detail: onBench ? 'Timeline open' : 'No timeline yet',
       station: 'smart-editor',
     },
     {
-      phase: 'out',
+      phase: 'publish',
       label: 'Queued',
       state: queued.length ? 'done' : 'next',
       detail: queued.length
@@ -225,7 +229,7 @@ export function buildLedger(
       station: 'publish-schedule',
     },
     {
-      phase: 'out',
+      phase: 'publish',
       label: 'Shipped',
       state: shipped.length ? 'done' : 'next',
       detail: shipped.length

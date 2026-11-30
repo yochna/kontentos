@@ -1,11 +1,10 @@
 import { Icon } from '@/lib/icons';
-import { Tooltip } from '@/components/ui/tooltip';
-import { PHASES, STATION_BY_ID, UTILITY_STATIONS, type StationId } from '@/lib/bench';
+import { MAGIC_STATION, PHASES, STATION_BY_ID, UTILITY_STATIONS, type StationId } from '@/lib/bench';
 import { useDisplayProfile } from '@/lib/store';
 
 /**
- * The spine is not a menu of pages — it is the row of machines on the bench, ordered by what
- * they do to the cut. Utility keys sit apart at the bottom because they tune the room.
+ * The sidebar. Magic Click is the front door, so it sits on top as the one gradient button;
+ * everything else is grouped by what the creator is doing — create, edit, publish, grow.
  */
 export function Spine({
   station,
@@ -15,88 +14,79 @@ export function Spine({
   onStation: (id: StationId) => void;
 }) {
   const profile = useDisplayProfile();
+  const magicOn = station === MAGIC_STATION.id;
 
   return (
-    <aside data-tour="spine" className="kt-spine hidden w-[96px] shrink-0 flex-col border-r border-line bg-surface/90 backdrop-blur-xl lg:flex">
-      <div className="kt-brand-bay flex h-[72px] flex-col items-center justify-center gap-1.5 border-b border-line">
-        <span className="kt-brand-mark font-display text-[15px] font-extrabold">K</span>
-        <span className="font-display text-[9px] font-bold tracking-[0.16em] text-ink-dim">KONTENTOS</span>
+    <aside data-tour="spine" className="kt-side hidden w-[232px] shrink-0 flex-col border-r border-line bg-surface/80 backdrop-blur-xl lg:flex">
+      <div className="flex h-[64px] items-center gap-2.5 px-5">
+        <span className="kt-logo grid h-8 w-8 place-items-center rounded-[10px] font-display text-[15px] font-extrabold text-white">K</span>
+        <span className="font-display text-[17px] font-bold tracking-[-0.02em] text-ink">KontentOS</span>
       </div>
 
-      <nav className="kt-spine-nav flex-1 overflow-y-auto py-2" aria-label="Bench stations">
+      <div className="px-3 pb-2">
+        <button
+          type="button"
+          onClick={() => onStation(MAGIC_STATION.id)}
+          aria-current={magicOn ? 'page' : undefined}
+          className={`kt-magic-btn kt-focus flex h-11 w-full items-center gap-2.5 rounded-[12px] px-3.5 text-[14.5px] font-semibold text-white ${magicOn ? 'is-on' : ''}`}
+        >
+          <Icon name={MAGIC_STATION.icon} size={19} fill={1} />
+          {MAGIC_STATION.label}
+          <span className="ml-auto rounded-full bg-white/20 px-1.5 py-0.5 text-[10.5px] font-bold tracking-wide">NEW</span>
+        </button>
+      </div>
+
+      <nav className="flex-1 overflow-y-auto px-3 pb-3" aria-label="Main">
         {PHASES.map((phase) => (
-          <div key={phase.id} className="mb-1">
-            <div
-              className="kt-phase-label pb-1 pt-3 text-center"
-              data-active={phase.stations.some((s) => s.id === station)}
-              title={phase.note}
-            >
+          <div key={phase.id} className="mt-3">
+            <div className="px-2.5 pb-1.5 text-[11px] font-semibold uppercase tracking-[0.1em] text-ink-dim" title={phase.note}>
               {phase.label}
             </div>
             {phase.stations.map((s) => (
-              <StationKey key={s.id} id={s.id} active={station === s.id} onStation={onStation} />
+              <NavItem key={s.id} id={s.id} active={station === s.id} onStation={onStation} />
             ))}
           </div>
         ))}
       </nav>
 
-      <div className="border-t border-line py-2">
+      <div className="border-t border-line px-3 py-3">
         {UTILITY_STATIONS.map((s) => (
-          <StationKey key={s.id} id={s.id} active={station === s.id} onStation={onStation} />
+          <NavItem key={s.id} id={s.id} active={station === s.id} onStation={onStation} />
         ))}
-        <Tooltip content={profile.name} side="right">
-          <button
-            type="button"
-            onClick={() => onStation('settings')}
-            aria-label={`Room settings for ${profile.name}`}
-            className="kt-focus mt-1 grid h-10 w-full place-items-center rounded-btn transition-colors hover:bg-surface-2"
-          >
-            <span className="grid h-7 w-7 place-items-center rounded-full border border-line-strong bg-surface-3 font-display text-[12px] font-bold text-ink-muted">
-              {profile.initials || '·'}
-            </span>
-          </button>
-        </Tooltip>
+        <button
+          type="button"
+          onClick={() => onStation('settings')}
+          aria-label={`Account settings for ${profile.name}`}
+          className="kt-focus mt-2 flex w-full items-center gap-2.5 rounded-[10px] px-2.5 py-2 text-left transition-colors hover:bg-surface-2"
+        >
+          <span className="grid h-8 w-8 shrink-0 place-items-center rounded-full bg-gradient-to-br from-[var(--magic-1)] to-[var(--magic-2)] font-display text-[12.5px] font-bold text-white">
+            {profile.initials || '·'}
+          </span>
+          <span className="min-w-0 flex-1">
+            <span className="block truncate text-[13.5px] font-semibold text-ink">{profile.name}</span>
+            <span className="block text-[12px] text-ink-dim">Free plan</span>
+          </span>
+        </button>
       </div>
     </aside>
   );
 }
 
-function StationKey({
-  id,
-  active,
-  onStation,
-}: {
-  id: StationId;
-  active: boolean;
-  onStation: (id: StationId) => void;
-}) {
+function NavItem({ id, active, onStation }: { id: StationId; active: boolean; onStation: (id: StationId) => void }) {
   const meta = STATION_BY_ID[id];
   return (
-    <Tooltip
-      content={
-        <>
-          <span className="font-semibold">{meta.label}</span>
-          <span className="text-ink-muted"> — {meta.hint}</span>
-        </>
-      }
-      side="right"
+    <button
+      type="button"
+      onClick={() => onStation(id)}
+      data-active={active}
+      aria-current={active ? 'page' : undefined}
+      title={meta.hint}
+      className={`kt-focus group flex h-9 w-full items-center gap-2.5 rounded-[10px] px-2.5 text-[14px] transition-colors ${
+        active ? 'bg-primary-soft font-semibold text-ink' : 'font-medium text-ink-muted hover:bg-surface-2 hover:text-ink'
+      }`}
     >
-      <button
-        type="button"
-        onClick={() => onStation(id)}
-        data-active={active}
-        aria-current={active ? 'page' : undefined}
-        className={`kt-key kt-station-key flex h-[58px] w-full flex-col items-center justify-center gap-1.5 kt-focus ${
-          active ? 'bg-surface-2 text-ink' : 'text-ink-dim hover:bg-surface-2/60 hover:text-ink-muted'
-        }`}
-      >
-        <span className="kt-station-icon grid h-7 w-7 place-items-center">
-          <Icon name={meta.icon} size={19} weight={active ? 600 : 400} fill={active ? 1 : 0} />
-        </span>
-        <span className={`font-body text-[13.5px] leading-none tracking-[-0.01em] ${active ? 'font-semibold text-primary' : 'font-medium'}`}>
-          {meta.label}
-        </span>
-      </button>
-    </Tooltip>
+      <Icon name={meta.icon} size={19} weight={active ? 600 : 400} fill={active ? 1 : 0} className={active ? 'text-primary' : 'text-ink-dim group-hover:text-ink-muted'} />
+      {meta.label}
+    </button>
   );
 }

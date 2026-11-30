@@ -19,40 +19,44 @@
 [data-theme='dark'] {
   color-scheme: dark;
 
-  /* Editorial studio, not a toy bench: near-black graphite, hairline structure,
-     one cool violet signal and one restrained mint for secondary information. */
-  --app: #080a0d;
-  --surface: #0f1216;
-  --surface-2: #151920;
-  --surface-3: #1b2028;
-  --line: #222833;
-  --line-strong: #394151;
+  /* Studio night: deep ink-blue black, crisp hairlines, one vivid violet signal and a
+     violet → pink → amber "magic" gradient reserved for the one-click actions. */
+  --app: #07070b;
+  --surface: #0f1016;
+  --surface-2: #161721;
+  --surface-3: #1e202c;
+  --line: #242634;
+  --line-strong: #383b4d;
 
-  --ink: #f3f5f8;
-  --ink-muted: #a0a9b6;
-  --ink-dim: #7d8794;
+  --ink: #f5f5fa;
+  --ink-muted: #b0b3c6;
+  --ink-dim: #8186a0;
 
-  --primary: #a8b4ff;
-  --primary-hover: #c4ccff;
-  --on-primary: #0a0c14;
-  --primary-soft: rgba(168, 180, 255, 0.12);
+  --primary: #9b87ff;
+  --primary-hover: #b6a7ff;
+  --on-primary: #0b0820;
+  --primary-soft: rgba(155, 135, 255, 0.14);
 
-  --secondary: #6ad7be;
-  --secondary-soft: rgba(106, 215, 190, 0.12);
-  --tertiary: #f08c72;
-  --tertiary-soft: rgba(240, 140, 114, 0.13);
+  --secondary: #5ee0c4;
+  --secondary-soft: rgba(94, 224, 196, 0.12);
+  --tertiary: #ff8a6b;
+  --tertiary-soft: rgba(255, 138, 107, 0.13);
 
-  --success: #63c79a;
-  --warning: #e5b85c;
-  --danger: #f07b73;
-  --danger-ink: #ff9d96;
-  --success-ink: #8cdcb4;
+  --magic-1: #8b5cf6;
+  --magic-2: #ec4899;
+  --magic-3: #f59e0b;
+
+  --success: #4ade80;
+  --warning: #fbbf24;
+  --danger: #f87171;
+  --danger-ink: #fca5a5;
+  --success-ink: #86efac;
 
   --ring: var(--primary);
-  --shadow-1: 0 1px 2px rgba(0, 0, 0, 0.55), 0 8px 24px -14px rgba(0, 0, 0, 0.7);
-  --shadow-2: 0 24px 60px rgba(0, 0, 0, 0.65), 0 2px 8px rgba(0, 0, 0, 0.45);
-  --scrim: rgba(4, 6, 9, 0.78);
-  --splash-glow: rgba(168, 180, 255, 0.14);
+  --shadow-1: 0 1px 2px rgba(0, 0, 0, 0.5), 0 10px 30px -16px rgba(0, 0, 0, 0.8);
+  --shadow-2: 0 30px 70px rgba(0, 0, 0, 0.6), 0 2px 8px rgba(0, 0, 0, 0.4);
+  --scrim: rgba(4, 4, 8, 0.76);
+  --splash-glow: rgba(139, 92, 246, 0.22);
   --splash-shine: rgba(255, 255, 255, 0.12);
   --kt-shimmer: rgba(255, 255, 255, 0.045);
   --kt-ease-out: cubic-bezier(0.2, 0.9, 0.25, 1);
@@ -61,38 +65,42 @@
 [data-theme='light'] {
   color-scheme: light;
 
-  --app: #f4f5f7;
+  --app: #f6f6fb;
   --surface: #ffffff;
-  --surface-2: #eef0f3;
-  --surface-3: #e3e6eb;
-  --line: #d8dce3;
-  --line-strong: #b8bfca;
+  --surface-2: #f1f1f7;
+  --surface-3: #e6e6f0;
+  --line: #e3e3ee;
+  --line-strong: #c9c9d9;
 
-  --ink: #0e1116;
-  --ink-muted: #4d5563;
-  --ink-dim: #667080;
+  --ink: #0c0c16;
+  --ink-muted: #4a4b60;
+  --ink-dim: #6b6d84;
 
-  --primary: #4d5fd6;
-  --primary-hover: #3d4fb8;
+  --primary: #6d4aff;
+  --primary-hover: #5a36f0;
   --on-primary: #ffffff;
-  --primary-soft: rgba(77, 95, 214, 0.1);
+  --primary-soft: rgba(109, 74, 255, 0.1);
 
-  --secondary: #18826f;
-  --secondary-soft: rgba(24, 130, 111, 0.1);
-  --tertiary: #b44e3a;
-  --tertiary-soft: rgba(180, 78, 58, 0.1);
+  --secondary: #0f8f78;
+  --secondary-soft: rgba(15, 143, 120, 0.1);
+  --tertiary: #d9542f;
+  --tertiary-soft: rgba(217, 84, 47, 0.1);
 
-  --success: #197a55;
-  --warning: #8a6416;
-  --danger: #b44e3a;
-  --danger-ink: #8f3527;
-  --success-ink: #155d40;
+  --magic-1: #7c3aed;
+  --magic-2: #db2777;
+  --magic-3: #ea8a06;
+
+  --success: #16a34a;
+  --warning: #b45309;
+  --danger: #dc2626;
+  --danger-ink: #991b1b;
+  --success-ink: #166534;
 
   --ring: var(--primary);
-  --shadow-1: 0 1px 2px rgba(18, 24, 34, 0.06), 0 8px 20px -12px rgba(18, 24, 34, 0.14);
-  --shadow-2: 0 24px 60px rgba(18, 24, 34, 0.16), 0 2px 8px rgba(18, 24, 34, 0.06);
-  --scrim: rgba(12, 16, 22, 0.42);
-  --splash-glow: rgba(77, 95, 214, 0.1);
+  --shadow-1: 0 1px 2px rgba(20, 20, 40, 0.05), 0 10px 26px -14px rgba(20, 20, 40, 0.16);
+  --shadow-2: 0 30px 60px rgba(20, 20, 40, 0.16), 0 2px 8px rgba(20, 20, 40, 0.06);
+  --scrim: rgba(12, 12, 24, 0.42);
+  --splash-glow: rgba(109, 74, 255, 0.12);
   --splash-shine: rgba(255, 255, 255, 0.75);
   --kt-shimmer: rgba(255, 255, 255, 0.75);
 }
@@ -123,12 +131,12 @@
 
   /* Instrument Sans is a quiet, modern editorial face with enough structure for dense tools.
      Hanken stays as the fallback; card presets still name their own export fonts. */
-  --font-display: 'Instrument Sans', 'Hanken Grotesk', ui-sans-serif, system-ui, sans-serif;
+  --font-display: 'Plus Jakarta Sans', 'Instrument Sans', ui-sans-serif, system-ui, sans-serif;
   --font-body: 'Instrument Sans', 'Hanken Grotesk', ui-sans-serif, system-ui, sans-serif;
   --font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
 
-  --radius-btn: 8px;
-  --radius-card: 12px;
+  --radius-btn: 10px;
+  --radius-card: 16px;
 
   --shadow-paper: var(--shadow-1);
   --shadow-float: var(--shadow-2);
@@ -1314,3 +1322,20 @@ h4 {
     animation: none;
   }
 }
+
+
+/* ==========================================================================
+   Sidebar + Magic Click accents
+   ========================================================================== */
+.kt-logo {
+  background: linear-gradient(135deg, var(--magic-1), var(--magic-2) 70%, var(--magic-3));
+  box-shadow: 0 6px 18px -6px var(--magic-1);
+}
+.kt-magic-btn {
+  background: linear-gradient(100deg, var(--magic-1), var(--magic-2) 70%, var(--magic-3));
+  background-size: 150% 100%;
+  box-shadow: 0 10px 24px -12px var(--magic-1), inset 0 1px 0 rgba(255, 255, 255, 0.22);
+  transition: background-position 0.3s, transform 0.15s, box-shadow 0.2s;
+}
+.kt-magic-btn:hover { background-position: 100% 0; transform: translateY(-1px); }
+.kt-magic-btn.is-on { box-shadow: 0 0 0 2px var(--surface), 0 0 0 4px color-mix(in srgb, var(--magic-1) 60%, transparent), 0 12px 28px -12px var(--magic-2); }

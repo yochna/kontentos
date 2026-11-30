@@ -8,6 +8,7 @@ import {
   LEDGER_STAGES,
   ledgerProgress,
   ledgerStage,
+  MAGIC_STATION,
   PHASES,
   rememberStation,
   STATION_BY_ID,
@@ -106,6 +107,7 @@ describe('cut ledger', () => {
 
 describe('bench station map', () => {
   const ALL_SCREENS = [
+    'create',
     'home',
     'ideas',
     'raw-reel',
@@ -128,7 +130,7 @@ describe('bench station map', () => {
   });
 
   it('lists each station once across the phases and the utility rail', () => {
-    const ids = [...PHASES.flatMap((p) => p.stations), ...UTILITY_STATIONS].map((s) => s.id);
+    const ids = [MAGIC_STATION, ...PHASES.flatMap((p) => p.stations), ...UTILITY_STATIONS].map((s) => s.id);
     expect(new Set(ids).size).toBe(ids.length);
   });
 

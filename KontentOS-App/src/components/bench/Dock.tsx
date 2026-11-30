@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Icon } from '@/lib/icons';
-import { PHASES, STATION_BY_ID, UTILITY_STATIONS, type StationId } from '@/lib/bench';
+import { MAGIC_STATION, PHASES, STATION_BY_ID, UTILITY_STATIONS, type StationId } from '@/lib/bench';
 import { useWorkspaceStatus } from '@/lib/workspace';
 import type { Theme } from '@/lib/theme';
 
@@ -52,8 +52,8 @@ export function Dock({
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
   }, [moreOpen]);
-  const allStations = [...PHASES.flatMap((p) => p.stations), ...UTILITY_STATIONS];
-  const primaryIds: StationId[] = ['ideas', 'raw-reel', 'press', 'smart-editor', 'publish-schedule'];
+  const allStations = [MAGIC_STATION, ...PHASES.flatMap((p) => p.stations), ...UTILITY_STATIONS];
+  const primaryIds: StationId[] = ['create', 'home', 'smart-editor', 'publish-schedule'];
   const primary = allStations.filter((s) => primaryIds.includes(s.id));
   const overflow = allStations.filter((s) => !primaryIds.includes(s.id));
   const inOverflow = overflow.find((s) => s.id === station) ?? null;

@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react';
 import { Icon } from '@/lib/icons';
-import { PHASES, UTILITY_STATIONS, selectCut, type StationId } from '@/lib/bench';
+import { MAGIC_STATION, PHASES, UTILITY_STATIONS, selectCut, type StationId } from '@/lib/bench';
 import { useHits, type Hit } from '@/lib/search';
 import {
   Command,
@@ -59,6 +59,11 @@ export function CommandDeck({
 
   const groups = useMemo(
     () => [
+      {
+        id: 'magic',
+        heading: 'Magic Click',
+        rows: [{ key: 'go-create', label: MAGIC_STATION.label, detail: MAGIC_STATION.hint, icon: MAGIC_STATION.icon, run: go('create') } as Row],
+      },
       ...PHASES.map((p) => ({
         id: p.id,
         heading: p.label,

@@ -24,9 +24,10 @@ describe('the vendored fonts', () => {
       expect(existsSync(file), `public/fonts/${name} is missing`).toBe(true);
       const header = readFileSync(file).subarray(0, 4);
       const isWoff2 = header.toString('latin1') === 'wOF2';
-      // The one TTF is the FFmpeg drawtext face, deliberately shared with the browser preview.
+      // TTFs are the faces FFmpeg burns into reels, deliberately shared with the browser preview.
       const isTtf = header.toString('hex') === '00010000';
-      expect(isWoff2 || (name === 'font.ttf' && isTtf), `${name} is not a supported font`).toBe(true);
+      const burnFace = name === 'font.ttf' || name.startsWith('reel/');
+      expect(isWoff2 || (burnFace && isTtf), `${name} is not a supported font`).toBe(true);
     }
   });
 

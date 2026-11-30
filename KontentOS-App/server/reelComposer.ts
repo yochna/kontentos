@@ -1,0 +1,956 @@
+/**
+ * Reel Composer — the finishing engine behind Magic Click.
+ *
+ * Takes one span of a creator's take plus its timed words and renders a publish-ready vertical reel
+ * in a single native FFmpeg pass:
+ *
+ *   1. Dead air out: pauses are found with silencedetect and cut, so the take plays as tight jump cuts.
+ *   2. Framing: vertical takes fill the frame; landscape takes sit on a blurred fill of themselves.
+ *   3. Punch-ins: kept shots alternate between framing levels so every cut reads as a camera change.
+ *   4. Captions: big word-by-word captions, measured with the real font so the active word can carry a
+ *      pop, a colour or a box behind it, plus keyword emphasis.
+ *   5. Hook title for the first seconds, a progress bar, a colour grade, flash cuts where the style
+ *      wants energy.
+ *   6. Sound: voice cleaned and loudness-normalised, a music bed ducked under it, whooshes on hits.
+ *
+ * Everything that decides *what* the edit is lives in pure functions (planReel, buildCaptionsAss,
+ * buildFilterGraph) so it can be tested without FFmpeg; composeReel only runs the binary.
+ */
+import fs from 'fs';
+import os from 'os';
+import path from 'path';
+import { spawn } from 'child_process';
+import { captionTextWidth, readCaptionFontMetrics, type CaptionFontMetrics } from '../src/lib/captionFontMetrics.js';
+import { generateSyntheticSfxWav } from '../src/utils/sfxBufferGenerator.js';
+import { srtTimestamp, vttTimestamp } from '../src/lib/captionFiles.js';
+
+export const REEL_WIDTH = 1080;
+export const REEL_HEIGHT = 1920;
+export const REEL_FPS = 30;
+const RENDER_DEADLINE_MS = 12 * 60_000;
+const FRAME = 1 / REEL_FPS;
+
+// ---------------------------------------------------------------------------------------------
+// Finishes: what each Magic Click style does to the footage.
+// ---------------------------------------------------------------------------------------------
+
+export type CaptionLook = 'bold' | 'box' | 'clean' | 'editorial' | 'minimal';
+export type HookLook = 'box' | 'serif' | 'none';
+
+export interface ReelFinish {
+  id: string;
+  captions: CaptionLook;
+  /** Most words shown at once. */
+  maxWords: number;
+  /** Framing levels used for punch-ins; index 0 is the base framing. */
+  zoom: number[];
+  /** A kept shot longer than this is split on a word boundary to give it a punch-in. */
+  maxShot: number;
+  /** Pauses longer than this are cut out. 0 keeps every pause. */
+  minSilence: number;
+  flashCuts: boolean;
+  hook: HookLook;
+  music: string;
+  /** Music level under speech (linear gain). */
+  musicGain: number;
+  grade: string;
+  progressBar: boolean;
+}
+
+const GRADES = {
+  bold: 'eq=contrast=1.08:saturation=1.2:gamma=0.98,unsharp=5:5:0.55',
+  viral: 'eq=contrast=1.1:saturation=1.3:gamma=0.97,unsharp=5:5:0.6',
+  clean: 'eq=contrast=1.04:saturation=1.08:brightness=0.015,unsharp=5:5:0.45',
+  cinematic: 'eq=contrast=1.07:saturation=0.92:gamma=0.98,colorbalance=rs=-0.04:bs=0.05:rh=0.05:bh=-0.04,vignette=angle=PI/5',
+  documentary: 'eq=contrast=1.03:saturation=1.0,vignette=angle=PI/6',
+  warm: 'eq=contrast=1.06:saturation=1.12,colorbalance=rs=0.04:gs=0.01:bs=-0.04:rm=0.03:bm=-0.03,unsharp=5:5:0.45',
+} as const;
+
+export const REEL_FINISHES: Record<string, ReelFinish> = {
+  hook: {
+    id: 'hook', captions: 'bold', maxWords: 3, zoom: [1, 1.16, 1.3], maxShot: 2.6, minSilence: 0.26,
+    flashCuts: false, hook: 'box', music: 'viral_pulse.mp3', musicGain: 0.14, grade: GRADES.bold, progressBar: true,
+  },
+  montage: {
+    id: 'montage', captions: 'box', maxWords: 3, zoom: [1, 1.2, 1.34], maxShot: 2, minSilence: 0.22,
+    flashCuts: true, hook: 'box', music: 'upbeat_creator.mp3', musicGain: 0.18, grade: GRADES.viral, progressBar: true,
+  },
+  explainer: {
+    id: 'explainer', captions: 'clean', maxWords: 4, zoom: [1, 1.12], maxShot: 4, minSilence: 0.34,
+    flashCuts: false, hook: 'box', music: 'lofi_chill.mp3', musicGain: 0.1, grade: GRADES.clean, progressBar: true,
+  },
+  story: {
+    id: 'story', captions: 'editorial', maxWords: 5, zoom: [1, 1.1], maxShot: 6, minSilence: 0.55,
+    flashCuts: false, hook: 'serif', music: 'cinematic_ambient.mp3', musicGain: 0.13, grade: GRADES.cinematic, progressBar: false,
+  },
+  documentary: {
+    id: 'documentary', captions: 'minimal', maxWords: 6, zoom: [1, 1.06], maxShot: 8, minSilence: 0.8,
+    flashCuts: false, hook: 'serif', music: 'chill_tozen.mp3', musicGain: 0.08, grade: GRADES.documentary, progressBar: false,
+  },
+  product: {
+    id: 'product', captions: 'box', maxWords: 3, zoom: [1, 1.15, 1.28], maxShot: 3, minSilence: 0.3,
+    flashCuts: true, hook: 'box', music: 'upbeat_creator.mp3', musicGain: 0.14, grade: GRADES.warm, progressBar: true,
+  },
+};
+
+export function reelFinish(styleId: string): ReelFinish {
+  return REEL_FINISHES[styleId] ?? REEL_FINISHES.hook;
+}
+
+// ---------------------------------------------------------------------------------------------
+// Timing: words, silences, kept segments and the shot list.
+// ---------------------------------------------------------------------------------------------
+
+export interface TimedText { start: number; end: number; text: string }
+export interface ReelWord { word: string; start: number; end: number }
+export interface Range { start: number; end: number }
+export interface Shot extends Range { level: number }
+
+const round3 = (value: number) => Math.round(value * 1000) / 1000;
+const clamp = (value: number, min: number, max: number) => Math.min(max, Math.max(min, value));
+const snap = (value: number) => Math.round(value / FRAME) * FRAME;
+
+/** Spread each cue's duration over its words, weighted by letters, the way speech roughly runs. */
+export function wordsFromCues(cues: TimedText[]): ReelWord[] {
+  const words: ReelWord[] = [];
+  for (const cue of cues) {
+    const parts = String(cue.text || '').split(/\s+/).map((w) => w.trim()).filter(Boolean);
+    if (!parts.length || !(cue.end > cue.start)) continue;
+    const weights = parts.map((word) => Math.max(1.6, word.replace(/[^\p{L}\p{N}]/gu, '').length) + (/[.,!?;:]$/.test(word) ? 1.4 : 0));
+    const total = weights.reduce((sum, weight) => sum + weight, 0);
+    let cursor = cue.start;
+    parts.forEach((word, index) => {
+      const length = ((cue.end - cue.start) * weights[index]) / total;
+      words.push({ word, start: round3(cursor), end: round3(cursor + length) });
+      cursor += length;
+    });
+  }
+  return words.sort((a, b) => a.start - b.start);
+}
+
+/** Parse `silencedetect` stderr into ranges (span-relative seconds). */
+export function parseSilences(stderr: string, duration: number): Range[] {
+  const ranges: Range[] = [];
+  let open: number | null = null;
+  for (const line of stderr.split('\n')) {
+    const start = /silence_start:\s*(-?[\d.]+)/.exec(line);
+    if (start) open = Math.max(0, Number(start[1]));
+    const end = /silence_end:\s*([\d.]+)/.exec(line);
+    if (end && open !== null) {
+      ranges.push({ start: open, end: Math.min(duration, Number(end[1])) });
+      open = null;
+    }
+  }
+  if (open !== null && open < duration) ranges.push({ start: open, end: duration });
+  return ranges.filter((range) => range.end > range.start);
+}
+
+/**
+ * The parts of the span that stay on screen: everything except long pauses. Cut points are padded so
+ * a word is never clipped, snapped to frame boundaries so picture and sound cut on the same sample.
+ */
+export function keepRanges(duration: number, silences: Range[], minSilence: number): Range[] {
+  const pad = 0.09;
+  const cuts = minSilence > 0
+    ? silences
+        .map((silence) => ({
+          start: silence.start <= 0.02 ? 0 : silence.start + pad,
+          end: silence.end >= duration - 0.02 ? duration : silence.end - pad,
+        }))
+        .filter((silence) => silence.end - silence.start >= minSilence - 2 * pad && silence.end > silence.start)
+    : [];
+  const keep: Range[] = [];
+  let cursor = 0;
+  for (const cut of cuts.sort((a, b) => a.start - b.start)) {
+    if (cut.start > cursor) keep.push({ start: cursor, end: cut.start });
+    cursor = Math.max(cursor, cut.end);
+  }
+  if (cursor < duration) keep.push({ start: cursor, end: duration });
+  const snapped = keep
+    .map((range) => ({ start: round3(snap(range.start)), end: round3(Math.min(snap(range.end), snap(duration))) }))
+    .filter((range) => range.end - range.start >= 0.2);
+  // A take that is mostly silence (or a broken detector) must still produce a reel.
+  const kept = snapped.reduce((sum, range) => sum + range.end - range.start, 0);
+  if (!snapped.length || kept < Math.min(3, duration * 0.35)) return [{ start: 0, end: round3(snap(duration)) }];
+  return snapped;
+}
+
+/** Map a span time to the trimmed output timeline, or null when that instant was cut. */
+export function mapToOutput(time: number, keep: Range[]): number | null {
+  let offset = 0;
+  for (const range of keep) {
+    if (time < range.start - 1e-6) return null;
+    if (time <= range.end + 1e-6) return offset + (time - range.start);
+    offset += range.end - range.start;
+  }
+  return null;
+}
+
+export function outputDuration(keep: Range[]): number {
+  return round3(keep.reduce((sum, range) => sum + range.end - range.start, 0));
+}
+
+/** Re-time words onto the trimmed timeline; words that fell inside a cut pause are clamped to the cut. */
+export function retimeWords(words: ReelWord[], keep: Range[]): ReelWord[] {
+  const total = outputDuration(keep);
+  const out: ReelWord[] = [];
+  const nearest = (time: number): number => {
+    const direct = mapToOutput(time, keep);
+    if (direct !== null) return direct;
+    let offset = 0;
+    for (const range of keep) {
+      if (time < range.start) return offset;
+      offset += range.end - range.start;
+    }
+    return total;
+  };
+  for (const word of words) {
+    const start = nearest(word.start);
+    let end = nearest(word.end);
+    if (end - start < 0.06) end = Math.min(total, start + 0.12);
+    if (start >= total) continue;
+    out.push({ word: word.word, start: round3(start), end: round3(end) });
+  }
+  // Keep the sequence monotone after clamping.
+  for (let i = 1; i < out.length; i += 1) {
+    if (out[i].start < out[i - 1].start) out[i].start = out[i - 1].start;
+    if (out[i].end < out[i].start + 0.05) out[i].end = round3(Math.min(total, out[i].start + 0.05));
+  }
+  return out;
+}
+
+/**
+ * The shot list on the output timeline. Every jump cut is a new shot; long shots are split on a word
+ * boundary so the frame keeps moving. Levels alternate so neighbouring shots never share a framing.
+ */
+export function planShots(keep: Range[], words: ReelWord[], finish: ReelFinish): Shot[] {
+  const pieces: Range[] = [];
+  let offset = 0;
+  for (const range of keep) {
+    const length = range.end - range.start;
+    pieces.push({ start: offset, end: offset + length });
+    offset += length;
+  }
+  const split: Range[] = [];
+  for (const piece of pieces) {
+    let start = piece.start;
+    while (piece.end - start > finish.maxShot * 1.35) {
+      const target = start + finish.maxShot;
+      const boundary = words
+        .map((word) => word.start)
+        .filter((time) => time > start + finish.maxShot * 0.55 && time < piece.end - 0.7)
+        .sort((a, b) => Math.abs(a - target) - Math.abs(b - target))[0];
+      const cut = round3(snap(boundary ?? target));
+      if (cut <= start + 0.5 || cut >= piece.end - 0.5) break;
+      split.push({ start, end: cut });
+      start = cut;
+    }
+    split.push({ start, end: piece.end });
+  }
+  const cycle = finish.zoom.length >= 3 ? [0, 1, 0, 2] : finish.zoom.length === 2 ? [0, 1] : [0];
+  return split.map((shot, index) => ({
+    start: round3(shot.start),
+    end: round3(shot.end),
+    level: cycle[index % cycle.length],
+  }));
+}
+
+// ---------------------------------------------------------------------------------------------
+// Captions as ASS.
+// ---------------------------------------------------------------------------------------------
+
+export interface ReelFace {
+  family: string;
+  metrics: CaptionFontMetrics | null;
+  /**
+   * libass sizes a font so its ascent + descent fills \\fs, so one em renders at fs * emScale.
+   * Measuring without it overestimates every width.
+   */
+  emScale: number;
+}
+
+export interface ReelFonts {
+  /** Display face for bold captions and hook titles. */
+  heavy: ReelFace;
+  /** Text face for clean / minimal captions. */
+  sans: ReelFace;
+  /** Italic serif for editorial emphasis. */
+  serif: ReelFace;
+}
+
+/** Width of text as libass will draw it at \\fs size. */
+export function assTextWidth(text: string, size: number, face: ReelFace): number {
+  return captionTextWidth(text, size * face.emScale, face.metrics);
+}
+
+/** unitsPerEm / (winAscent + winDescent), read from the OS/2 table; 0.82 when unreadable. */
+export function fontEmScale(bytes: ArrayBuffer): number {
+  try {
+    const view = new DataView(bytes);
+    const tables = view.getUint16(4, false);
+    let head = -1;
+    let os2 = -1;
+    for (let i = 0; i < tables; i += 1) {
+      const record = 12 + i * 16;
+      const tag = String.fromCharCode(view.getUint8(record), view.getUint8(record + 1), view.getUint8(record + 2), view.getUint8(record + 3));
+      const offset = view.getUint32(record + 8, false);
+      if (tag === 'head') head = offset;
+      if (tag === 'OS/2') os2 = offset;
+    }
+    if (head < 0 || os2 < 0) return 0.82;
+    const upem = view.getUint16(head + 18, false);
+    const ascent = view.getUint16(os2 + 74, false);
+    const descent = view.getUint16(os2 + 76, false);
+    const scale = upem / (ascent + descent);
+    return Number.isFinite(scale) && scale > 0.4 && scale <= 1.2 ? scale : 0.82;
+  } catch {
+    return 0.82;
+  }
+}
+
+interface CaptionSpec {
+  font: 'heavy' | 'sans';
+  size: number;
+  uppercase: boolean;
+  lowercase: boolean;
+  outline: number;
+  shadow: number;
+  centerY: number;
+  maxWidth: number;
+  base: string;
+  active: string | null;
+  emphasis: string;
+  box: boolean;
+  pop: number;
+  serifEmphasis: boolean;
+}
+
+function captionSpec(look: CaptionLook, accent: string): CaptionSpec {
+  switch (look) {
+    case 'box':
+      return { font: 'heavy', size: 124, uppercase: true, lowercase: false, outline: 6, shadow: 3, centerY: 0.64, maxWidth: 900,
+        base: '#FFFFFF', active: '#FFFFFF', emphasis: '#FFE14D', box: true, pop: 1.08, serifEmphasis: false };
+    case 'clean':
+      return { font: 'sans', size: 108, uppercase: false, lowercase: false, outline: 4, shadow: 4, centerY: 0.66, maxWidth: 880,
+        base: '#FFFFFF', active: accent, emphasis: accent, box: false, pop: 1.06, serifEmphasis: false };
+    case 'editorial':
+      return { font: 'sans', size: 100, uppercase: false, lowercase: true, outline: 0, shadow: 5, centerY: 0.66, maxWidth: 900,
+        base: '#FFFFFF', active: null, emphasis: '#F6D98B', box: false, pop: 1, serifEmphasis: true };
+    case 'minimal':
+      return { font: 'sans', size: 80, uppercase: false, lowercase: false, outline: 2, shadow: 4, centerY: 0.74, maxWidth: 900,
+        base: '#FFFFFF', active: null, emphasis: '#FFFFFF', box: false, pop: 1, serifEmphasis: false };
+    case 'bold':
+    default:
+      return { font: 'heavy', size: 136, uppercase: true, lowercase: false, outline: 9, shadow: 5, centerY: 0.64, maxWidth: 940,
+        base: '#FFFFFF', active: '#FFE14D', emphasis: '#3BE58A', box: false, pop: 1.07, serifEmphasis: false };
+  }
+}
+
+const STOP = new Set(('a an the and or but so to of in on at for with from by is are was were be been am i you he she it we they ' +
+  'my your our their this that these those as if then than just really very not no yes do does did have has had will would can ' +
+  'could should about into over out up down me him her them us its it\'s i\'m you\'re don\'t what when where who how why all').split(' '));
+
+/** Words worth colouring: numbers, money, percentages, and long content words. At most one per group. */
+export function isEmphasisWord(word: string): boolean {
+  const bare = word.toLowerCase().replace(/[^\p{L}\p{N}$%']/gu, '');
+  if (!bare || STOP.has(bare)) return false;
+  if (/[\d$%]/.test(bare)) return true;
+  return bare.replace(/'/g, '').length >= 7;
+}
+
+export function groupWords(words: ReelWord[], maxWords: number): ReelWord[][] {
+  const groups: ReelWord[][] = [];
+  let current: ReelWord[] = [];
+  for (const word of words) {
+    const gap = current.length ? word.start - current[current.length - 1].end : 0;
+    if (current.length && (current.length >= maxWords || gap > 0.3)) {
+      groups.push(current);
+      current = [];
+    }
+    current.push(word);
+    if (/[.!?]$/.test(word.word) || (/[,;:]$/.test(word.word) && current.length >= 2)) {
+      groups.push(current);
+      current = [];
+    }
+  }
+  if (current.length) groups.push(current);
+  return groups;
+}
+
+const hex6 = (value: string, fallback: string) => (/^#[0-9a-fA-F]{6}$/.test(value) ? value : fallback).toUpperCase();
+/** ASS colour: &HBBGGRR& */
+export function assColour(value: string, fallback = '#FFFFFF'): string {
+  const hex = hex6(value, fallback);
+  return `&H${hex.slice(5, 7)}${hex.slice(3, 5)}${hex.slice(1, 3)}&`;
+}
+function assTime(seconds: number): string {
+  const cs = Math.max(0, Math.round(seconds * 100));
+  const h = Math.floor(cs / 360000);
+  const m = Math.floor((cs % 360000) / 6000);
+  const s = Math.floor((cs % 6000) / 100);
+  return `${h}:${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}.${String(cs % 100).padStart(2, '0')}`;
+}
+const assEscape = (text: string) => text.replace(/\\/g, '＼').replace(/[{}]/g, '').replace(/\n/g, ' ');
+
+/** Contrast-safe text colour to sit on a filled box. */
+function inkOn(background: string): string {
+  const hex = hex6(background, '#000000');
+  const [r, g, b] = [1, 3, 5].map((o) => Number.parseInt(hex.slice(o, o + 2), 16));
+  return (r * 299 + g * 587 + b * 114) / 1000 > 150 ? '#0B0B0F' : '#FFFFFF';
+}
+
+function roundedRect(width: number, height: number, radius: number): string {
+  const w = Math.round(width);
+  const h = Math.round(height);
+  const r = Math.round(Math.min(radius, w / 2, h / 2));
+  return `m ${r} 0 l ${w - r} 0 b ${w} 0 ${w} 0 ${w} ${r} l ${w} ${h - r} b ${w} ${h} ${w} ${h} ${w - r} ${h} ` +
+    `l ${r} ${h} b 0 ${h} 0 ${h} 0 ${h - r} l 0 ${r} b 0 0 0 0 ${r} 0`;
+}
+
+interface PlacedWord { text: string; x: number; y: number; width: number; serif: boolean; emphasis: boolean; word: ReelWord }
+
+function layoutGroup(group: ReelWord[], spec: CaptionSpec, fonts: ReelFonts, emphasisIndex: number): PlacedWord[] {
+  const face = spec.font === 'heavy' ? fonts.heavy : fonts.sans;
+  const items = group.map((word, index) => {
+    let text = word.word.replace(/^[“"'(]+|[”"')]+$/g, '');
+    if (spec.uppercase) text = text.toUpperCase();
+    if (spec.lowercase) text = text.toLowerCase();
+    if (spec.box || spec.font === 'heavy') text = text.replace(/[,.;:]+$/, '');
+    const serif = spec.serifEmphasis && index === emphasisIndex;
+    const size = serif ? spec.size * 1.18 : spec.size;
+    const width = assTextWidth(text, size, serif ? fonts.serif : face) + (spec.box ? 0 : spec.outline);
+    return { text, width, serif, emphasis: index === emphasisIndex, word, size };
+  });
+  const space = assTextWidth(' ', spec.size, face) + spec.size * (spec.box ? 0.2 : spec.pop > 1 ? 0.1 : 0.04);
+  const lines: (typeof items)[] = [];
+  let line: typeof items = [];
+  let lineWidth = 0;
+  for (const item of items) {
+    const next = line.length ? lineWidth + space + item.width : item.width;
+    if (line.length && next > spec.maxWidth) {
+      lines.push(line);
+      line = [item];
+      lineWidth = item.width;
+    } else {
+      line.push(item);
+      lineWidth = next;
+    }
+  }
+  if (line.length) lines.push(line);
+  const lineHeight = spec.size * (spec.box ? 1.06 : 0.96);
+  const top = REEL_HEIGHT * spec.centerY - (lines.length * lineHeight) / 2 + lineHeight / 2;
+  const placed: PlacedWord[] = [];
+  lines.forEach((row, rowIndex) => {
+    const width = row.reduce((sum, item, i) => sum + item.width + (i ? space : 0), 0);
+    let x = REEL_WIDTH / 2 - width / 2;
+    for (const item of row) {
+      placed.push({ text: item.text, x: Math.round(x + item.width / 2), y: Math.round(top + rowIndex * lineHeight), width: item.width, serif: item.serif, emphasis: item.emphasis, word: item.word });
+      x += item.width + space;
+    }
+  });
+  return placed;
+}
+
+export interface CaptionsAssInput {
+  words: ReelWord[];
+  duration: number;
+  finish: ReelFinish;
+  accent: string;
+  fonts: ReelFonts;
+  hook?: string;
+}
+
+export function hookLines(hook: string, finish: ReelFinish, fonts: ReelFonts): { lines: string[]; size: number } {
+  const clean = hook
+    .replace(/[\u{1F000}-\u{1FFFF}\u{2600}-\u{27BF}\u{FE0F}]/gu, '')
+    .replace(/^["“'\s]+|["”'\s]+$/g, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+  if (!clean) return { lines: [], size: 0 };
+  const words = clean.split(' ').slice(0, 11);
+  const text = words.join(' ');
+  const display = finish.hook === 'box' ? text.toUpperCase() : text;
+  const size = finish.hook === 'box' ? (display.length > 40 ? 84 : 96) : 104;
+  const hookFace = finish.hook === 'box' ? fonts.heavy : fonts.serif;
+  const maxWidth = 900;
+  const lines: string[] = [];
+  let line = '';
+  for (const word of display.split(' ')) {
+    const next = line ? `${line} ${word}` : word;
+    if (line && assTextWidth(next, size, hookFace) > maxWidth) {
+      lines.push(line);
+      line = word;
+    } else line = next;
+  }
+  if (line) lines.push(line);
+  return { lines: lines.slice(0, 3), size };
+}
+
+export function buildCaptionsAss(input: CaptionsAssInput): string {
+  const { finish, fonts, duration } = input;
+  const spec = captionSpec(finish.captions, hex6(input.accent, '#FFD43B'));
+  const face = spec.font === 'heavy' ? fonts.heavy : fonts.sans;
+  const events: string[] = [];
+  const push = (layer: number, start: number, end: number, style: string, tags: string, text: string) => {
+    const from = clamp(start, 0, duration);
+    const to = clamp(end, 0, duration);
+    if (to - from < 0.02) return;
+    events.push(`Dialogue: ${layer},${assTime(from)},${assTime(to)},${style},,0,0,0,,{${tags}}${text}`);
+  };
+
+  // Hook title: the first beat of the reel, above the speaker's head.
+  const hookEnd = Math.min(3.4, Math.max(1.6, duration * 0.28));
+  if (input.hook && finish.hook !== 'none') {
+    const { lines, size } = hookLines(input.hook, finish, fonts);
+    const lineHeight = finish.hook === 'box' ? size * 1.08 : size * 0.98;
+    const top = REEL_HEIGHT * 0.15;
+    lines.forEach((line, index) => {
+      const y = Math.round(top + index * lineHeight);
+      const delay = index * 70;
+      if (finish.hook === 'box') {
+        const width = assTextWidth(line, size, fonts.heavy) + size * 0.7;
+        const height = size * 1.12;
+        const anim = `\\fscx70\\fscy70\\t(${delay},${delay + 160},\\fscx104\\fscy104)\\t(${delay + 160},${delay + 240},\\fscx100\\fscy100)\\fad(0,160)`;
+        push(5, 0.05, hookEnd, 'Hook', `\\an5\\pos(${REEL_WIDTH / 2},${y})\\p1\\bord0\\shad0\\1c&HFFFFFF&${anim}`, roundedRect(width, height, size * 0.28));
+        push(6, 0.05, hookEnd, 'Hook', `\\an5\\pos(${REEL_WIDTH / 2},${y})\\fs${size}\\1c&H0F0B0B&\\bord0\\shad0${anim}`, assEscape(line));
+      } else {
+        const anim = `\\alpha&HFF&\\t(${delay},${delay + 260},\\alpha&H00&)\\fad(0,240)`;
+        push(6, 0.1, hookEnd + 0.3, 'HookSerif', `\\an5\\pos(${REEL_WIDTH / 2},${y})\\fs${size}${anim}`, assEscape(line));
+      }
+    });
+  }
+
+  const groups = groupWords(input.words, finish.maxWords);
+  let emphasisBudget = 0;
+  groups.forEach((group, groupIndex) => {
+    const next = groups[groupIndex + 1];
+    const start = group[0].start;
+    const lastEnd = group[group.length - 1].end;
+    const end = Math.min(next ? next[0].start : duration, Math.max(lastEnd + 0.22, start + 0.45), duration);
+    if (end - start < 0.05) return;
+    // Captions stay off the hook title while it is up.
+    const emphasisCandidates = group.map((word, index) => (isEmphasisWord(word.word) ? index : -1)).filter((i) => i >= 0);
+    emphasisBudget += 0.45;
+    let emphasisIndex = -1;
+    if (emphasisCandidates.length && emphasisBudget >= 1) {
+      emphasisIndex = emphasisCandidates.sort((a, b) => group[b].word.length - group[a].word.length)[0];
+      emphasisBudget -= 1;
+    }
+    const placed = layoutGroup(group, spec, fonts, emphasisIndex);
+    const entrance = spec.pop > 1
+      ? '\\fscx82\\fscy82\\t(0,110,\\fscx100\\fscy100)'
+      : '\\alpha&HFF&\\t(0,140,\\alpha&H00&)';
+
+    placed.forEach((item) => {
+      const fontTag = item.serif
+        ? `\\fn${fonts.serif.family}\\fs${Math.round(spec.size * 1.18)}`
+        : `\\fn${face.family}\\fs${spec.size}`;
+      const restColour = item.emphasis ? spec.emphasis : spec.base;
+      const pos = `\\an5\\pos(${item.x},${item.y})`;
+      const wordStart = clamp(item.word.start, start, end);
+      const wordEnd = clamp(Math.max(item.word.end, wordStart + 0.12), start, end);
+      const hasActive = spec.active !== null && wordEnd > wordStart;
+      // Before the word is spoken.
+      const firstEnd = hasActive ? wordStart : end;
+      push(1, start, firstEnd, 'Cap', `${pos}${fontTag}\\1c${assColour(restColour)}${entrance}`, assEscape(item.text));
+      if (!hasActive) return;
+      // While it is spoken.
+      const popTags = spec.pop > 1
+        ? `\\fscx100\\fscy100\\t(0,80,\\fscx${Math.round(spec.pop * 100 + 4)}\\fscy${Math.round(spec.pop * 100 + 4)})\\t(80,160,\\fscx${Math.round(spec.pop * 100)}\\fscy${Math.round(spec.pop * 100)})`
+        : '';
+      if (spec.box) {
+        const boxColour = item.emphasis ? spec.emphasis : hex6(input.accent, '#7C5CFF');
+        const width = item.width + spec.size * 0.34;
+        const height = spec.size * 1.0;
+        push(2, wordStart, wordEnd, 'Cap', `${pos}\\p1\\bord0\\shad0\\1c${assColour(boxColour)}${popTags}`, roundedRect(width, height, spec.size * 0.2));
+        push(3, wordStart, wordEnd, 'Cap', `${pos}${fontTag}\\bord0\\shad0\\1c${assColour(inkOn(boxColour))}${popTags}`, assEscape(item.text));
+      } else {
+        const activeColour = item.emphasis ? spec.emphasis : spec.active!;
+        push(3, wordStart, wordEnd, 'Cap', `${pos}${fontTag}\\1c${assColour(activeColour)}${popTags}`, assEscape(item.text));
+      }
+      // After it is spoken.
+      push(1, wordEnd, end, 'Cap', `${pos}${fontTag}\\1c${assColour(restColour)}`, assEscape(item.text));
+    });
+  });
+
+  const shadowColour = '&H70000000';
+  const style = (name: string, font: string, size: number, outline: number, shadow: number, borderColour = '&H00000000') =>
+    `Style: ${name},${font},${size},&H00FFFFFF,&H00FFFFFF,${borderColour},${shadowColour},0,0,0,0,100,100,0,0,1,${outline},${shadow},5,0,0,0,1`;
+  return [
+    '[Script Info]',
+    'ScriptType: v4.00+',
+    `PlayResX: ${REEL_WIDTH}`,
+    `PlayResY: ${REEL_HEIGHT}`,
+    'WrapStyle: 2',
+    'ScaledBorderAndShadow: yes',
+    'YCbCr Matrix: TV.709',
+    '',
+    '[V4+ Styles]',
+    'Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding',
+    style('Cap', face.family, spec.size, spec.outline, spec.shadow, '&H00000000'),
+    style('Hook', fonts.heavy.family, 66, 0, 0),
+    style('HookSerif', fonts.serif.family, 76, 0, 5),
+    '',
+    '[Events]',
+    'Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text',
+    ...events,
+    '',
+  ].join('\r\n');
+}
+
+// ---------------------------------------------------------------------------------------------
+// Filtergraph.
+// ---------------------------------------------------------------------------------------------
+
+export interface GraphInput {
+  keep: Range[];
+  shots: Shot[];
+  finish: ReelFinish;
+  accent: string;
+  duration: number;
+  source: { width: number; height: number; hasAudio: boolean };
+  /** Input indexes. */
+  musicInput: number | null;
+  sfxInput: number | null;
+  /** Output-time moments that get a whoosh. */
+  whooshes: number[];
+  /** Output-time flash cuts. */
+  flashes: number[];
+  captionsFile: string | null;
+}
+
+const even = (value: number) => Math.max(2, Math.round(value / 2) * 2);
+const t3 = (value: number) => value.toFixed(3);
+
+function betweenAny(ranges: Range[]): string {
+  if (!ranges.length) return '0';
+  return ranges.map((r) => `between(t,${t3(r.start)},${t3(Math.max(r.start, r.end - FRAME / 2))})`).join('+');
+}
+
+/** Video framing for one zoom level of a W x H frame (crop centred, biased up toward faces). */
+function zoomCrop(level: number, width: number, height: number): string {
+  if (level <= 1.001) return '';
+  return `crop=${even(width / level)}:${even(height / level)}:(iw-ow)/2:(ih-oh)*0.42,scale=${width}:${height}:flags=lanczos,setsar=1`;
+}
+
+export function buildFilterGraph(input: GraphInput): { graph: string; videoLabel: string; audioLabel: string } {
+  const { finish, keep, shots, duration } = input;
+  const W = REEL_WIDTH;
+  const H = REEL_HEIGHT;
+  const parts: string[] = [];
+  const keepExpr = keep.map((r) => `between(t,${t3(r.start)},${t3(r.end - FRAME / 2)})`).join('+');
+  const landscape = input.source.width / Math.max(1, input.source.height) > 1.15;
+
+  parts.push(`[0:v]fps=${REEL_FPS},select='${keepExpr}',setpts=N/${REEL_FPS}/TB,setsar=1[kept]`);
+
+  const levels = finish.zoom;
+  const usedLevels = [...new Set(shots.map((s) => s.level))].filter((l) => l > 0 && levels[l] > 1.001);
+  const zoomStage = (inLabel: string, width: number, height: number, outLabel: string) => {
+    if (!usedLevels.length) {
+      parts.push(`[${inLabel}]null[${outLabel}]`);
+      return;
+    }
+    parts.push(`[${inLabel}]split=${usedLevels.length + 1}[${inLabel}_z0]${usedLevels.map((l) => `[${inLabel}_s${l}]`).join('')}`);
+    let base = `${inLabel}_z0`;
+    usedLevels.forEach((level, index) => {
+      parts.push(`[${inLabel}_s${level}]${zoomCrop(levels[level], width, height)}[${inLabel}_z${level}]`);
+      const ranges = shots.filter((s) => s.level === level);
+      const out = index === usedLevels.length - 1 ? outLabel : `${inLabel}_m${level}`;
+      parts.push(`[${base}][${inLabel}_z${level}]overlay=0:0:enable='${betweenAny(ranges)}'[${out}]`);
+      base = out;
+    });
+  };
+
+  if (landscape) {
+    const fgH = even((W * input.source.height) / input.source.width);
+    parts.push(`[kept]split=2[bgs][fgs]`);
+    parts.push(`[bgs]scale=${W / 4}:${H / 4}:force_original_aspect_ratio=increase,crop=${W / 4}:${H / 4},boxblur=12:2,scale=${W}:${H},eq=brightness=-0.14:saturation=0.85,setsar=1[bg]`);
+    parts.push(`[fgs]scale=${W}:${fgH}:flags=lanczos,setsar=1[fg0]`);
+    zoomStage('fg0', W, fgH, 'fg');
+    parts.push(`[bg][fg]overlay=0:${Math.round((H - fgH) / 2 - H * 0.06)}[framed]`);
+  } else {
+    parts.push(`[kept]scale=${W}:${H}:force_original_aspect_ratio=increase:flags=lanczos,crop=${W}:${H}:(iw-ow)/2:(ih-oh)*0.42,setsar=1[base]`);
+    zoomStage('base', W, H, 'framed');
+  }
+
+  const finishing: string[] = [finish.grade];
+  if (input.flashes.length) {
+    finishing.push(`drawbox=x=0:y=0:w=iw:h=ih:color=white@0.55:t=fill:enable='${input.flashes.map((t) => `between(t,${t3(t)},${t3(t + 2 * FRAME)})`).join('+')}'`);
+  }
+  if (input.captionsFile) finishing.push(`subtitles=filename=${input.captionsFile}:fontsdir=fonts`);
+  parts.push(`[framed]${finishing.join(',')}[graded]`);
+  if (finish.progressBar) {
+    parts.push(`color=c=${hex6(input.accent, '#FFD43B').replace('#', '0x')}:s=${W}x10:r=${REEL_FPS}:d=${t3(duration + 1)}[bar]`);
+    parts.push(`[graded][bar]overlay=x='-W+W*t/${t3(duration)}':y=H-10:shortest=1,format=yuv420p[vout]`);
+  } else {
+    parts.push(`[graded]format=yuv420p[vout]`);
+  }
+
+  // Audio.
+  const fmt = 'aformat=sample_fmts=fltp:sample_rates=48000:channel_layouts=stereo';
+  const mixInputs: string[] = [];
+  if (input.source.hasAudio) {
+    const aKeep = keep.map((r) => `between(t,${t3(r.start)},${t3(r.end - 1 / 96000)})`).join('+');
+    parts.push(`[0:a]aselect='${aKeep}',asetpts=N/SR/TB,${fmt},highpass=f=75,lowpass=f=15000,acompressor=threshold=0.08:ratio=3:attack=8:release=160:makeup=1.6,loudnorm=I=-14:TP=-1.5:LRA=9,aresample=48000,${fmt}[voicefull]`);
+    if (input.musicInput !== null) parts.push(`[voicefull]asplit=2[voice][sc]`);
+    else parts.push(`[voicefull]anull[voice]`);
+    mixInputs.push('[voice]');
+  }
+  if (input.musicInput !== null) {
+    const fadeOut = Math.max(0, duration - 1.6);
+    const gain = input.source.hasAudio ? Math.max(0.05, finish.musicGain * 2.2) : 0.55;
+    parts.push(`[${input.musicInput}:a]atrim=0:${t3(duration + 0.5)},asetpts=PTS-STARTPTS,${fmt},volume=${gain.toFixed(3)},afade=t=in:d=0.5,afade=t=out:st=${t3(fadeOut)}:d=1.6[musraw]`);
+    if (input.source.hasAudio) {
+      parts.push(`[musraw][sc]sidechaincompress=threshold=0.03:ratio=9:attack=20:release=420:makeup=1[mus]`);
+    } else {
+      parts.push(`[musraw]anull[mus]`);
+    }
+    mixInputs.push('[mus]');
+  }
+  if (input.sfxInput !== null && input.whooshes.length) {
+    parts.push(`[${input.sfxInput}:a]${fmt},volume=0.32,asplit=${input.whooshes.length}${input.whooshes.map((_, i) => `[w${i}]`).join('')}`);
+    input.whooshes.forEach((time, i) => {
+      const delay = Math.max(0, Math.round((time - 0.12) * 1000));
+      parts.push(`[w${i}]adelay=${delay}|${delay}[wd${i}]`);
+      mixInputs.push(`[wd${i}]`);
+    });
+  }
+  if (!mixInputs.length) {
+    parts.push(`anullsrc=r=48000:cl=stereo,atrim=0:${t3(duration)}[aout]`);
+  } else if (mixInputs.length === 1) {
+    parts.push(`${mixInputs[0]}atrim=0:${t3(duration)},alimiter=limit=0.95[aout]`);
+  } else {
+    parts.push(`${mixInputs.join('')}amix=inputs=${mixInputs.length}:normalize=0:duration=longest,atrim=0:${t3(duration)},alimiter=limit=0.95[aout]`);
+  }
+
+  return { graph: parts.join(';\n'), videoLabel: '[vout]', audioLabel: '[aout]' };
+}
+
+// ---------------------------------------------------------------------------------------------
+// Captions files for the finished reel (re-timed to the trimmed cut).
+// ---------------------------------------------------------------------------------------------
+
+export function cuesForOutput(cues: TimedText[], keep: Range[]): TimedText[] {
+  const total = outputDuration(keep);
+  const out: TimedText[] = [];
+  for (const cue of cues) {
+    const words = retimeWords(wordsFromCues([cue]), keep);
+    if (!words.length) continue;
+    const start = words[0].start;
+    const end = Math.min(total, Math.max(words[words.length - 1].end, start + 0.3));
+    out.push({ start: round3(start), end: round3(end), text: cue.text });
+  }
+  return out;
+}
+
+export function srtFrom(cues: TimedText[]): string {
+  return cues.map((cue, i) => `${i + 1}\n${srtTimestamp(cue.start)} --> ${srtTimestamp(cue.end)}\n${cue.text}\n`).join('\n');
+}
+
+export function vttFrom(cues: TimedText[]): string {
+  if (!cues.length) return '';
+  return `WEBVTT\n\n${cues.map((cue, i) => `${i + 1}\n${vttTimestamp(cue.start)} --> ${vttTimestamp(cue.end)}\n${cue.text}`).join('\n\n')}\n`;
+}
+
+// ---------------------------------------------------------------------------------------------
+// Running FFmpeg.
+// ---------------------------------------------------------------------------------------------
+
+function run(args: string[], options: { cwd?: string; timeoutMs: number; onStdout?: (text: string) => void }): Promise<{ code: number | null; stderr: string }> {
+  return new Promise((resolve, reject) => {
+    let child: ReturnType<typeof spawn>;
+    try {
+      child = spawn(args[0], args.slice(1), { cwd: options.cwd, windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] });
+    } catch (error) {
+      reject(error);
+      return;
+    }
+    let stderr = '';
+    const timer = setTimeout(() => child.kill('SIGKILL'), options.timeoutMs);
+    timer.unref();
+    child.stdout?.on('data', (buf: Buffer) => options.onStdout?.(buf.toString('utf8')));
+    child.stderr?.on('data', (buf: Buffer) => {
+      stderr = (stderr + buf.toString('utf8')).slice(-200_000);
+    });
+    child.on('error', (error) => {
+      clearTimeout(timer);
+      reject(error);
+    });
+    child.on('close', (code) => {
+      clearTimeout(timer);
+      resolve({ code, stderr });
+    });
+  });
+}
+
+export interface ProbedSource { width: number; height: number; hasAudio: boolean; duration: number }
+
+export async function probeSource(sourcePath: string): Promise<ProbedSource> {
+  const { stderr } = await run(['ffmpeg', '-hide_banner', '-i', sourcePath], { timeoutMs: 20_000 });
+  const video = /Stream .*Video:.*?(\d{2,5})x(\d{2,5})/.exec(stderr);
+  let width = video ? Number(video[1]) : 1080;
+  let height = video ? Number(video[2]) : 1920;
+  // Phones store portrait video as landscape pixels plus a rotation tag.
+  if (/rotate\s*:\s*-?(90|270)|rotation of -?(90|270)/i.test(stderr)) [width, height] = [height, width];
+  const duration = /Duration:\s*(\d+):(\d+):([\d.]+)/.exec(stderr);
+  return {
+    width,
+    height,
+    hasAudio: /Stream .*: Audio:/i.test(stderr),
+    duration: duration ? Number(duration[1]) * 3600 + Number(duration[2]) * 60 + Number(duration[3]) : 0,
+  };
+}
+
+export async function detectSilences(sourcePath: string, start: number, duration: number): Promise<Range[]> {
+  const span = ['-ss', t3(start), '-t', t3(duration), '-i', sourcePath, '-vn'];
+  const loud = await run(['ffmpeg', '-hide_banner', '-nostdin', ...span, '-af', 'volumedetect', '-f', 'null', '-'], { timeoutMs: 120_000 });
+  const mean = /mean_volume:\s*(-?[\d.]+) dB/.exec(loud.stderr);
+  const threshold = clamp(mean ? Number(mean[1]) - 13 : -38, -50, -24);
+  const result = await run(
+    ['ffmpeg', '-hide_banner', '-nostdin', ...span, '-af', `silencedetect=noise=${threshold.toFixed(1)}dB:d=0.18`, '-f', 'null', '-'],
+    { timeoutMs: 120_000 }
+  );
+  return parseSilences(result.stderr, duration);
+}
+
+const FONT_DIR = path.join(process.cwd(), 'public', 'fonts', 'reel');
+const MUSIC_DIR = path.join(process.cwd(), 'public', 'audio', 'bgm');
+const FONT_FILES = {
+  heavy: 'Montserrat_900Black.ttf',
+  sans: 'Inter_800ExtraBold.ttf',
+  serif: 'PlayfairDisplay_700Bold_Italic.ttf',
+} as const;
+
+async function loadFonts(): Promise<ReelFonts> {
+  const read = async (file: string, family: string) => {
+    try {
+      const bytes = await fs.promises.readFile(path.join(FONT_DIR, file));
+      const buffer = bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer;
+      return { family, metrics: readCaptionFontMetrics(buffer), emScale: fontEmScale(buffer) };
+    } catch {
+      return { family, metrics: null, emScale: 0.82 };
+    }
+  };
+  return {
+    heavy: await read(FONT_FILES.heavy, 'Montserrat Black'),
+    sans: await read(FONT_FILES.sans, 'Inter ExtraBold'),
+    serif: await read(FONT_FILES.serif, 'Playfair Display Bold Italic'),
+  };
+}
+
+export interface ComposeReelInput {
+  sourcePath: string;
+  outputPath: string;
+  span: Range;
+  /** Span-relative cues. */
+  cues: TimedText[];
+  styleId: string;
+  accent?: string;
+  hook?: string;
+  music?: boolean;
+  onProgress?: (fraction: number) => void;
+}
+
+export interface ComposeReelResult {
+  bytes: number;
+  duration: number;
+  shots: number;
+  removedSeconds: number;
+  srt: string;
+  vtt: string;
+  cues: TimedText[];
+}
+
+export async function composeReel(input: ComposeReelInput): Promise<ComposeReelResult> {
+  const finish = reelFinish(input.styleId);
+  const accent = hex6(input.accent || '', finish.captions === 'clean' ? '#FFD43B' : '#7C5CFF');
+  const spanDuration = round3(input.span.end - input.span.start);
+  const source = await probeSource(input.sourcePath);
+  const silences = source.hasAudio && finish.minSilence > 0
+    ? await detectSilences(input.sourcePath, input.span.start, spanDuration).catch(() => [])
+    : [];
+  const keep = keepRanges(spanDuration, silences, finish.minSilence);
+  const duration = outputDuration(keep);
+  const words = retimeWords(wordsFromCues(input.cues), keep);
+  const shots = planShots(keep, words, finish);
+  const cuts = shots.slice(1).map((shot) => shot.start);
+  const flashes = finish.flashCuts ? cuts.filter((_, i) => i % 3 === 1) : [];
+  const whooshes = [...(finish.hook === 'box' && input.hook ? [0.12] : []), ...flashes];
+  const fonts = await loadFonts();
+  const outputCues = cuesForOutput(input.cues, keep);
+
+  const tempDir = await fs.promises.mkdtemp(path.join(os.tmpdir(), 'kontentos-reel-'));
+  let started = false;
+  try {
+    await fs.promises.mkdir(path.join(tempDir, 'fonts'));
+    for (const file of Object.values(FONT_FILES)) {
+      await fs.promises.copyFile(path.join(FONT_DIR, file), path.join(tempDir, 'fonts', file)).catch(() => undefined);
+    }
+    const ass = buildCaptionsAss({ words, duration, finish, accent, fonts, hook: input.hook });
+    await fs.promises.writeFile(path.join(tempDir, 'captions.ass'), ass, 'utf8');
+
+    const args = ['ffmpeg', '-hide_banner', '-nostdin', '-loglevel', 'error', '-progress', 'pipe:1',
+      '-ss', t3(input.span.start), '-t', t3(spanDuration), '-i', input.sourcePath];
+    let nextInput = 1;
+    let musicInput: number | null = null;
+    const musicPath = path.join(MUSIC_DIR, finish.music);
+    if (input.music !== false && fs.existsSync(musicPath)) {
+      args.push('-stream_loop', '-1', '-i', musicPath);
+      musicInput = nextInput++;
+    }
+    let sfxInput: number | null = null;
+    if (whooshes.length) {
+      await fs.promises.writeFile(path.join(tempDir, 'whoosh.wav'), generateSyntheticSfxWav('whoosh'));
+      args.push('-i', 'whoosh.wav');
+      sfxInput = nextInput++;
+    }
+    const graph = buildFilterGraph({
+      keep, shots, finish, accent, duration, source, musicInput, sfxInput, whooshes, flashes,
+      captionsFile: 'captions.ass',
+    });
+    await fs.promises.writeFile(path.join(tempDir, 'graph.txt'), graph.graph, 'utf8');
+    await fs.promises.mkdir(path.dirname(input.outputPath), { recursive: true });
+    args.push(
+      '-filter_complex_script', 'graph.txt',
+      '-map', graph.videoLabel, '-map', graph.audioLabel,
+      '-t', t3(duration),
+      '-c:v', 'libx264', '-preset', process.env.REEL_PRESET || 'veryfast', '-crf', '19', '-pix_fmt', 'yuv420p',
+      '-profile:v', 'high', '-r', String(REEL_FPS),
+      '-c:a', 'aac', '-b:a', '192k', '-ar', '48000',
+      '-movflags', '+faststart', '-y', input.outputPath,
+    );
+    started = true;
+    let progressText = '';
+    const result = await run(args, {
+      cwd: tempDir,
+      timeoutMs: RENDER_DEADLINE_MS,
+      onStdout: (text) => {
+        progressText = (progressText + text).slice(-2000);
+        const matches = [...progressText.matchAll(/out_time_us=(\d+)/g)];
+        const micro = matches.length ? Number(matches[matches.length - 1][1]) : NaN;
+        if (Number.isFinite(micro)) input.onProgress?.(clamp(micro / 1e6 / duration, 0, 0.99));
+      },
+    });
+    if (result.code !== 0) {
+      const detail = result.stderr.trim().split('\n').filter(Boolean).slice(-2).join(' ').slice(0, 300);
+      throw new Error(`The reel render stopped${result.code === null ? ' at its time limit' : ` (code ${result.code})`}${detail ? `: ${detail}` : '.'}`);
+    }
+    const stat = await fs.promises.stat(input.outputPath);
+    if (!stat.size) throw new Error('FFmpeg finished without writing a reel.');
+    input.onProgress?.(1);
+    return {
+      bytes: stat.size,
+      duration,
+      shots: shots.length,
+      removedSeconds: round3(spanDuration - duration),
+      srt: srtFrom(outputCues),
+      vtt: vttFrom(outputCues),
+      cues: outputCues,
+    };
+  } catch (error) {
+    if (started) await fs.promises.rm(input.outputPath, { force: true }).catch(() => undefined);
+    throw error;
+  } finally {
+    if (!process.env.REEL_KEEP_TEMP) await fs.promises.rm(tempDir, { recursive: true, force: true }).catch(() => undefined);
+  }
+}

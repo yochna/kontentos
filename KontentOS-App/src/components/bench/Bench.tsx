@@ -19,6 +19,7 @@ import { TOUR_SAMPLE_KEY, isTourDone, markTourDone } from '@/lib/tour';
 import { MAX_PARALLEL_UPLOADS, VIDEO_ACCEPT, uploadFileError } from '@/lib/uploadFile';
 
 // The engines stay lazy: they are the bulk of the bundle and only one is ever open.
+const MagicCreate = lazy(() => import('@/screens/MagicCreate'));
 const CommandCenter = lazy(() => import('@/screens/CommandCenter'));
 const Ideas = lazy(() => import('@/screens/Ideas'));
 const RawReel = lazy(() => import('@/screens/RawReel'));
@@ -33,6 +34,7 @@ const BrandKit = lazy(() => import('@/screens/BrandKit'));
 const Settings = lazy(() => import('@/screens/Settings'));
 
 const STATIONS: Record<ScreenId, React.ComponentType> = {
+  create: MagicCreate,
   home: CommandCenter,
   ideas: Ideas,
   'raw-reel': RawReel,
@@ -48,7 +50,10 @@ const STATIONS: Record<ScreenId, React.ComponentType> = {
 };
 
 /** Stations where the cut rail earns its height; the rest read a single number or a profile. */
-const RAIL_OFF: ScreenId[] = ['analytics', 'brand-kit', 'settings'];
+const RAIL_OFF: ScreenId[] = ['create', 'analytics', 'brand-kit', 'settings'];
+
+/** Full-canvas stations draw without the details panel. */
+const FULL_CANVAS: ScreenId[] = ['create'];
 
 const STATION_IDS = Object.keys(STATIONS) as ScreenId[];
 
@@ -66,7 +71,7 @@ export function Bench({
 }) {
   const store = useStore();
   const selectedId = useSelectedCutId();
-  const [station, setStation] = useState<ScreenId>(() => lastStation(STATION_IDS) ?? 'home');
+  const [station, setStation] = useState<ScreenId>(() => lastStation(STATION_IDS) ?? 'create');
   const [deck, setDeck] = useState(false);
   const [jobs, setJobs] = useState<BenchJob[]>([]);
   const [notice, setNotice] = useState<string | null>(null);
@@ -76,7 +81,7 @@ export function Bench({
   // wants the room folds it away; the choice is remembered on this browser.
   const [inspectorOpen, setInspectorOpen] = useState<boolean>(() => {
     try {
-      return localStorage.getItem('kt.inspector.open') !== '0';
+      return localStorage.getItem('kt.inspector.open') === '1';
     } catch {
       return true;
     }
@@ -183,7 +188,7 @@ export function Bench({
     } catch {
       // Without session storage the creator just presses the sample button themselves.
     }
-    goTo('press');
+    goTo('create');
     window.dispatchEvent(new Event('kt:try-sample'));
   }, [goTo]);
 
@@ -208,14 +213,14 @@ export function Bench({
         );
         if (!video) throw new Error('The upload ended without a clip record.');
         selectCut(video.id);
-        goTo('raw-reel', { videoId: video.id });
+        goTo(station === 'create' ? 'create' : 'raw-reel', { videoId: video.id });
       } catch (err) {
         flag(err instanceof Error ? err.message : 'Upload failed — the file never reached the workspace.');
       } finally {
         setJobs((j) => j.filter((x) => x.id !== id));
       }
     },
-    [store, goTo, flag]
+    [store, goTo, flag, station]
   );
 
   /** The rail's right-click: light the cut, then hop to the station that works on it. */
@@ -348,7 +353,7 @@ export function Bench({
             </div>
           </main>
 
-          {inspectorOpen && (
+          {inspectorOpen && !FULL_CANVAS.includes(station) && (
             <Inspector
               video={litCut}
               scheduled={store.scheduled}
@@ -416,10 +421,8 @@ export function Bench({
         >
           <div className="kt-drop-card flex flex-col items-center gap-2 rounded-card border-2 border-dashed border-primary/70 bg-surface px-10 py-8 text-center shadow-[var(--shadow-2)]">
             <Icon name="file_upload" size={26} className="text-primary" />
-            <p className="font-display text-[18px] font-bold text-ink">Drop the footage on the bench</p>
-            <p className="kt-eyebrow">
-              Video files only · each one becomes a new cut
-            </p>
+            <p className="font-display text-[18px] font-bold text-ink">Drop your video to upload</p>
+            <p className="text-[13px] text-ink-dim">MP4, MOV or WebM · up to 2 GB</p>
           </div>
         </div>
       )}
