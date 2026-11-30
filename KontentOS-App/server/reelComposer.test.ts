@@ -105,7 +105,7 @@ describe('reel captions', () => {
 
   it('builds a hook title and word-timed caption events', () => {
     const words = wordsFromCues([{ start: 0, end: 4, text: 'Most creators lose three hours editing' }]);
-    const ass = buildCaptionsAss({ words, duration: 4, finish: REEL_FINISHES.montage, accent: '#7C5CFF', fonts, hook: 'Stop wasting hours' });
+    const ass = buildCaptionsAss({ words, duration: 4, finish: REEL_FINISHES.montage, accent: '#FF7A1A', fonts, hook: 'Stop wasting hours' });
     expect(ass).toContain('PlayResX: 1080');
     expect(ass).toContain('STOP WASTING HOURS');
     expect(ass).toContain('\\p1');
@@ -119,7 +119,7 @@ describe('reel filtergraph', () => {
     keep: [{ start: 0, end: 4 }, { start: 5, end: 8 }],
     shots: [{ start: 0, end: 2, level: 0 }, { start: 2, end: 4, level: 1 }, { start: 4, end: 7, level: 0 }],
     finish: REEL_FINISHES.hook,
-    accent: '#7C5CFF',
+    accent: '#FF7A1A',
     duration: 7,
     musicInput: 1,
     sfxInput: 2,
@@ -156,7 +156,7 @@ describe('reel size', () => {
   it('scales the frame and bar to the output size', () => {
     const { videoGraph, audioGraph } = buildFilterGraph({
       keep: [{ start: 0, end: 4 }], shots: [{ start: 0, end: 4, level: 0 }], finish: REEL_FINISHES.hook,
-      accent: '#7C5CFF', duration: 4, musicInput: null, sfxInput: null, whooshes: [], flashes: [],
+      accent: '#FF7A1A', duration: 4, musicInput: null, sfxInput: null, whooshes: [], flashes: [],
       captionsFile: null, size: { width: 720, height: 1280 }, source: { width: 1080, height: 1920, hasAudio: true },
     });
     expect(videoGraph).toContain('crop=720:1280');

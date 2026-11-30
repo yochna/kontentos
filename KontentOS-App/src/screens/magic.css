@@ -131,8 +131,8 @@
 .mc-lp-bold .mc-lp-cap { font-weight: 900; font-size: 15px; letter-spacing: -0.01em; -webkit-text-stroke: 3px #000; paint-order: stroke fill; }
 .mc-lp-bold .mc-lp-cap em { margin-left: 3px; font-style: normal; color: #FFE14D; display: inline-block; animation: mc-pop 1.6s ease-in-out infinite; }
 .mc-lp-box .mc-lp-cap, .mc-lp-product .mc-lp-cap { font-weight: 900; font-size: 13.5px; -webkit-text-stroke: 2.5px #000; paint-order: stroke fill; }
-.mc-lp-cap mark { color: #fff; background: #7B61FF; padding: 2px 5px; border-radius: 4px; -webkit-text-stroke: 0; }
-.mc-lp-product .mc-lp-cap mark { background: #FF6B3D; }
+.mc-lp-cap mark { color: #1a0c00; background: #FF7A1A; padding: 2px 5px; border-radius: 4px; -webkit-text-stroke: 0; }
+.mc-lp-product .mc-lp-cap mark { background: #FFE14D; }
 .mc-lp-clean .mc-lp-cap { font-family: 'Inter', system-ui, sans-serif; font-weight: 800; font-size: 13px; text-shadow: 0 1px 3px rgba(0, 0, 0, .7); }
 .mc-lp-clean .mc-lp-cap em { font-style: normal; color: #FFD43B; }
 .mc-lp-editorial .mc-lp-cap { font-family: 'Inter', system-ui, sans-serif; font-weight: 700; font-size: 14px; text-shadow: 0 1px 4px rgba(0, 0, 0, .7); }
