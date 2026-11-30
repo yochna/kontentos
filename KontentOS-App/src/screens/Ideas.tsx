@@ -188,10 +188,10 @@ export default function Ideas() {
         <div className="relative flex flex-col lg:flex-row lg:items-center justify-between gap-5">
           <div className="max-w-2xl">
             <span className="kt-page-chip"><Icon name="lightbulb" size={15} />Ideas</span>
-            <h1 className="kt-hero-title mt-3 font-display text-[28px] font-bold leading-[1.08] tracking-[-0.035em] text-ink sm:text-[38px]">
+            <h1 className="kt-hero-title mt-2 text-[26px] font-semibold leading-[1.15] tracking-[-0.025em] text-ink sm:text-[30px]">
               What should you create next?
             </h1>
-            <p className="mt-3 text-ink-muted text-[15px] leading-relaxed">
+            <p className="mt-2 text-ink-muted text-[14px] leading-relaxed">
               Type a topic and get angles, hooks and three-beat scripts written in your brand voice,
               starting from your own niche and past clips.
             </p>

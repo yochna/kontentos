@@ -647,10 +647,10 @@ export default function StaticGenerator() {
       <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 pb-2 pt-2">
         <div>
           <span className="kt-page-chip"><Icon name="view_carousel" size={15} />Carousel studio</span>
-          <h1 className="mt-3 font-display text-[28px] font-bold leading-[1.08] tracking-[-0.035em] text-ink sm:text-[38px]">
+          <h1 className="mt-2 text-[26px] font-semibold leading-[1.15] tracking-[-0.025em] text-ink sm:text-[30px]">
             Design a carousel
           </h1>
-          <p className="text-[15px] text-ink-muted mt-3 max-w-2xl leading-relaxed">
+          <p className="text-[14px] text-ink-muted mt-2 max-w-2xl leading-relaxed">
             Turn one idea into slide posts: pick a layout, write the copy and export images ready to post.
           </p>
         </div>

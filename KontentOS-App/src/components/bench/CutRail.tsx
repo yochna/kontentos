@@ -160,9 +160,9 @@ export function CutRail({
       />
 
       {!expanded && (
-        <div className="flex items-center gap-2 px-3 py-1.5">
-          <span className="kt-eyebrow hidden shrink-0 sm:block">
-            Current clip
+        <div className="flex h-[52px] items-center gap-2 px-4">
+          <span className="hidden shrink-0 text-[12.5px] text-ink-dim sm:block">
+            Clip
           </span>
 
           {cuts.length === 0 ? (
@@ -186,7 +186,7 @@ export function CutRail({
               <button
                 type="button"
                 onClick={() => step(-1)}
-                aria-label="Previous cut"
+                aria-label="Previous clip"
                 className="grid h-7 w-7 shrink-0 place-items-center rounded-btn text-ink-dim transition-colors hover:bg-surface-2 hover:text-ink kt-focus"
               >
                 <Icon name="chevron_left" size={18} />
@@ -194,7 +194,7 @@ export function CutRail({
               <button
                 type="button"
                 onClick={() => step(1)}
-                aria-label="Next cut"
+                aria-label="Next clip"
                 className="grid h-7 w-7 shrink-0 place-items-center rounded-btn text-ink-dim transition-colors hover:bg-surface-2 hover:text-ink kt-focus"
               >
                 <Icon name="chevron_right" size={18} />
@@ -202,10 +202,9 @@ export function CutRail({
               <span className="flex min-w-0 flex-1 items-center gap-2 text-[12.5px]">
                 {selected ? (
                   <>
-                    <span aria-hidden className="h-2 w-2 shrink-0 rounded-full bg-primary" />
-                    <span className="truncate font-display text-[13.5px] font-semibold tracking-[-0.01em] text-ink">{selected.video.title}</span>
+                    <span className="truncate text-[13.5px] font-medium text-ink">{selected.video.title}</span>
                     {selected.stage && (
-                      <span className="font-body text-[12px] font-medium hidden shrink-0 sm:block">
+                      <span className="hidden shrink-0 rounded-[5px] border border-line px-1.5 py-px text-[11.5px] font-medium text-ink-muted sm:block">
                         {selected.stage}
                       </span>
                     )}
@@ -214,14 +213,14 @@ export function CutRail({
                   <span className="truncate text-ink-muted">No clip selected. Pick one with the arrows.</span>
                 )}
               </span>
-              <span className="hidden shrink-0 font-mono text-[11px] text-ink-dim sm:block">
-                {cuts.length} {cuts.length === 1 ? 'cut' : 'cuts'}
+              <span className="hidden shrink-0 text-[12px] text-ink-dim sm:block">
+                {cuts.length} {cuts.length === 1 ? 'clip' : 'clips'}
               </span>
               <button
                 type="button"
                 onClick={() => fileRef.current?.click()}
                 disabled={intakeBusy}
-                aria-label="Upload raw footage"
+                aria-label="Upload a video"
                 className="grid h-7 w-7 shrink-0 place-items-center rounded-btn text-ink-dim transition-colors hover:bg-surface-2 hover:text-primary disabled:opacity-50 kt-focus"
               >
                 <Icon name={intakeBusy ? 'hourglass_top' : 'file_upload'} size={17} className={intakeBusy ? 'kt-spin' : ''} />
@@ -229,7 +228,7 @@ export function CutRail({
               <button
                 type="button"
                 onClick={onOpenVault}
-                aria-label="Open the vault"
+                aria-label="Open the library"
                 className="grid h-7 w-7 shrink-0 place-items-center rounded-btn text-ink-dim transition-colors hover:bg-surface-2 hover:text-ink kt-focus"
               >
                 <Icon name="grid_view" size={17} />
@@ -238,10 +237,10 @@ export function CutRail({
                 type="button"
                 onClick={toggleOpen}
                 aria-expanded={false}
-                aria-label="Show all cuts"
+                aria-label="Show all clips"
                 className="kt-focus flex shrink-0 items-center gap-1 rounded-btn px-2 py-1 font-body text-[12px] font-medium text-ink-dim transition-colors hover:bg-surface-2 hover:text-ink"
               >
-                all cuts
+                All clips
                 <Icon name="expand_more" size={16} />
               </button>
             </>
@@ -316,7 +315,7 @@ export function CutRail({
             onClick={() => fileRef.current?.click()}
             disabled={intakeBusy}
             className="grid w-[92px] shrink-0 place-items-center rounded-[6px] border border-dashed border-line-strong bg-surface-2/40 text-ink-dim transition-colors hover:border-primary hover:text-primary disabled:opacity-50 kt-focus"
-            aria-label="Upload raw footage"
+            aria-label="Upload a video"
           >
             <span className="flex flex-col items-center gap-1 py-6">
               <Icon
@@ -352,7 +351,7 @@ export function CutRail({
               className={`flex w-[68px] shrink-0 flex-col items-center justify-center gap-1 rounded-[6px] border border-line bg-surface-2/30 text-ink-dim transition-colors hover:border-line-strong hover:text-ink-muted kt-focus ${
                 station === 'content-library' ? 'border-line-strong text-ink-muted' : ''
               }`}
-              aria-label="Open the vault"
+              aria-label="Open the library"
             >
               <Icon name="grid_view" size={17} />
               <span className="font-body text-[12px] font-medium">vault</span>
