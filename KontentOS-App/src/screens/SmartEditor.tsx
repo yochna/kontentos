@@ -1173,7 +1173,7 @@ export default function SmartEditor() {
           <Card className="overflow-hidden">
             <div className="flex items-center gap-2 px-4 h-11 border-b border-line bg-surface-2/50 flex-wrap">
               <div className="flex items-center gap-1.5 text-[13px] text-ink font-semibold">
-                <Icon name="movie" size={16} className="text-primary" /> Live Frame Preview
+                <Icon name="movie" size={16} className="text-primary" /> Preview
               </div>
 
               {/* Aspect Ratio Switcher */}
@@ -1209,18 +1209,18 @@ export default function SmartEditor() {
               </div>
             </div>
 
-            <div className="grid grid-cols-1 md:grid-cols-[auto_1fr] gap-5 p-5 items-center">
-              <div className="mx-auto flex justify-center">
+            <div className="kt-viewer">
+              <div className="kt-viewer__stage">
                 <div
                   className={`${
                     project.projectMetadata.targetAspectRatio === '16:9'
-                      ? 'w-[320px] aspect-[16/9]'
+                      ? 'w-[560px] aspect-[16/9]'
                       : project.projectMetadata.targetAspectRatio === '1:1'
-                      ? 'w-[250px] aspect-square'
+                      ? 'w-[400px] aspect-square'
                       : project.projectMetadata.targetAspectRatio === '4:5'
-                      ? 'w-[230px] aspect-[4/5]'
-                      : 'w-[220px] aspect-[9/16]'
-                  } max-w-full rounded-[22px] border-[5px] border-ink/85 bg-black overflow-hidden relative shadow-[var(--shadow-2)] transition-all duration-300`}
+                      ? 'w-[360px] aspect-[4/5]'
+                      : 'w-[290px] aspect-[9/16]'
+                  } max-w-full rounded-[10px] border border-white/10 bg-black overflow-hidden relative transition-all duration-300`}
                 >
                   <ReelPreview
                     ref={reelRef}
@@ -1243,16 +1243,17 @@ export default function SmartEditor() {
                 </div>
               </div>
 
-              <div className="flex flex-col justify-center gap-3.5">
-                <div className="flex items-center gap-2 flex-wrap">
-                  <Button
-                    icon={playing ? 'pause' : 'play_arrow'}
-                    onClick={() => setPlaying((p) => !p)}
-                    className="px-5"
-                  >
-                    {playing ? 'Pause' : 'Play (Space)'}
-                  </Button>
+              <div className="kt-viewer__transport">
+                <div className="flex items-center gap-1">
                   <IconButton name="skip_previous" label="Jump to start" onClick={() => seek(0)} />
+                  <button
+                    type="button"
+                    onClick={() => setPlaying((p) => !p)}
+                    aria-label={playing ? 'Pause (Space)' : 'Play (Space)'}
+                    className="kt-focus grid h-10 w-10 place-items-center rounded-full bg-primary text-on-primary hover:bg-primary-hover"
+                  >
+                    <Icon name={playing ? 'pause' : 'play_arrow'} size={22} fill={1} />
+                  </button>
                   <IconButton
                     name="restart_alt"
                     label="Restart playback"
@@ -1262,21 +1263,16 @@ export default function SmartEditor() {
                     }}
                   />
                 </div>
-
-                <p className="text-[13px] text-ink-muted leading-relaxed">
-                  Scrub the multi-track timeline below. Press <Key>S</Key> to split, <Key>⌫</Key> to ripple-delete, and{' '}
-                  <Key>⌘/Ctrl</Key>+<Key>Z</Key> to undo.
-                </p>
-
-                <div className="flex items-center gap-2 flex-wrap pt-1">
-                  <StatusPill tone="primary">{vClips.length} video cuts</StatusPill>
-                  {bClips.length > 0 && <StatusPill tone="secondary">{bClips.length} B-Roll overlays</StatusPill>}
-                  <StatusPill tone="secondary">{tClips.length} subtitle cues</StatusPill>
-                  {sClips.length > 0 && <StatusPill tone="tertiary">{sClips.length} SFX triggers</StatusPill>}
-                  <StatusPill tone="neutral">
-                    {project.projectMetadata.targetAspectRatio} · {fps}fps
-                  </StatusPill>
+                <div className="hidden items-center gap-3 text-[12.5px] text-ink-dim md:flex">
+                  <span>{vClips.length} {vClips.length === 1 ? 'cut' : 'cuts'}</span>
+                  <span>{tClips.length} {tClips.length === 1 ? 'caption' : 'captions'}</span>
+                  {bClips.length > 0 && <span>{bClips.length} B-roll</span>}
+                  {sClips.length > 0 && <span>{sClips.length} SFX</span>}
+                  <span>{project.projectMetadata.targetAspectRatio} · {fps} fps</span>
                 </div>
+                <p className="hidden text-[12.5px] text-ink-dim lg:block">
+                  <Key>S</Key> split · <Key>⌫</Key> delete · <Key>⌘Z</Key> undo
+                </p>
               </div>
             </div>
           </Card>
@@ -1339,7 +1335,7 @@ export default function SmartEditor() {
             <div className="mb-2.5 flex items-center justify-between gap-3">
               <div className="flex shrink-0 items-center gap-2">
                 <Icon name="view_timeline" size={18} className="text-primary" />
-                <h2 className="font-semibold text-ink text-sm">Multi-Track Timeline</h2>
+                <h2 className="font-semibold text-ink text-sm">Timeline</h2>
               </div>
               <span className="hidden min-w-0 flex-1 truncate text-right text-[12px] text-ink-dim font-mono md:block">
                 {selectedIds.length > 1
@@ -1506,7 +1502,7 @@ export default function SmartEditor() {
               <Card className="p-4 space-y-3">
                 <div className="flex items-center gap-2">
                   <Icon name="auto_awesome" size={18} className="text-tertiary" />
-                  <h2 className="font-semibold text-ink text-sm">Preset Auto-Reassembly</h2>
+                  <h2 className="font-semibold text-ink text-sm">Edit presets</h2>
                 </div>
                 <p className="text-xs text-ink-muted leading-relaxed">
                   Re-compile the timeline EDL with a tuned preset rhythm.
@@ -1547,7 +1543,7 @@ export default function SmartEditor() {
                   onClick={rePolish}
                   disabled={!sourceVideo || polishing}
                 >
-                  {polishing ? 'Polishing timeline...' : 'Apply Preset Look'}
+                  {polishing ? 'Polishing timeline...' : 'Apply preset'}
                 </Button>
               </Card>
             </TabsContent>

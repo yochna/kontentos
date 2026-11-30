@@ -250,7 +250,7 @@ export default function Analytics() {
         kicker: 'Publishing cadence',
         title: 'No posts marked published through KontentOS yet.',
         body: 'The publish history stays empty until you send a scheduled post from the app. Anything you posted manually will not appear here.',
-        cta: { label: 'Open Ship', screen: 'publish-schedule' },
+        cta: { label: 'Open Publish', screen: 'publish-schedule' },
       });
     }
 
@@ -420,28 +420,17 @@ export default function Analytics() {
         </Card>
       ) : (
         <>
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 mb-6">
-            {kpis.map((k, i) => (
-              <Reveal key={k.label} delay={i * 70} className="h-full">
-              <Card hover className="p-5 h-full flex flex-col justify-between">
-                <div>
-                  <div className="flex items-center justify-between">
-                    <span className="grid place-items-center w-10 h-10 rounded-btn bg-primary-soft text-primary">
-                      <Icon name={k.icon} size={20} />
-                    </span>
-                    <span className="text-[11px] font-semibold tracking-[0.01em] text-ink-dim">
-                      {RANGE_LABEL[timeRange]}
-                    </span>
-                  </div>
-                  <div className="mt-4 font-display text-[28px] font-bold text-ink leading-tight tabular-nums">
-                    <AnimatedNumber text={k.value} />
-                  </div>
-                  <div className="text-[13px] font-semibold text-ink-muted mt-1">{k.label}</div>
-                  <div className="text-[12px] text-ink-muted mt-1">{k.sub}</div>
+          <div className="kt-kpis mb-8">
+            {kpis.map((k) => (
+              <div key={k.label} className="kt-kpi">
+                <div className="flex items-center justify-between text-[12.5px] text-ink-dim">
+                  <span className="flex items-center gap-1.5"><Icon name={k.icon} size={15} /> {k.label}</span>
+                  <span>{RANGE_LABEL[timeRange]}</span>
                 </div>
-                <div className="text-[11px] text-ink-dim mt-4 pt-2.5 border-t border-line/60">{k.foot}</div>
-              </Card>
-              </Reveal>
+                <div className="kt-kpi__value"><AnimatedNumber text={k.value} /></div>
+                <div className="text-[13px] text-ink-muted">{k.sub}</div>
+                <div className="mt-3 text-[12px] leading-relaxed text-ink-dim">{k.foot}</div>
+              </div>
             ))}
           </div>
 
@@ -472,7 +461,7 @@ export default function Analytics() {
             </div>
 
             <div className="mt-4 flex flex-wrap items-center gap-2 border-t border-line/60 pt-3">
-              <span className="kt-eyebrow mr-1">Not available yet</span>
+              <span className="mr-1 text-[12.5px] text-ink-dim">Not available yet:</span>
               {unconnectedMetrics.map((m) => (
                 <span
                   key={m.label}
@@ -489,8 +478,7 @@ export default function Analytics() {
             <div className="space-y-6 min-w-0">
               <section>
                 <div className="flex items-center justify-between mb-3.5">
-                  <h2 className="font-display text-[22px] font-bold text-ink flex items-center gap-2">
-                    <Icon name="analytics" size={20} className="text-tertiary" />
+                  <h2 className="text-[20px] font-semibold tracking-[-0.025em] text-ink flex items-center gap-2">
                     What your workspace shows
                   </h2>
                   <span className="text-[12px] text-ink-dim font-medium">
