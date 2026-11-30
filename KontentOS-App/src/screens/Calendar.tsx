@@ -299,15 +299,15 @@ export default function Calendar() {
       {/* Main Grid & Rail Layout */}
       <div className="grid grid-cols-1 xl:grid-cols-[1fr_360px] gap-6 items-start">
         {/* Calendar Grid */}
-        <Card className="p-3 sm:p-5 overflow-hidden">
-          <div className="overflow-x-auto scrollbar-none -mx-1 px-1">
+        <div className="kt-cal overflow-hidden">
+          <div className="overflow-x-auto scrollbar-none">
             <div className="min-w-0">
           {/* Day Headers (Mon - Sun) */}
-          <div className="grid grid-cols-7 gap-1 sm:gap-2 mb-2">
+          <div className="kt-cal__head grid grid-cols-7">
             {['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'].map((dayName) => (
               <div
                 key={dayName}
-                className="text-center text-[12px] font-semibold tracking-[0.01em] text-ink-dim py-1"
+                className="px-3 py-2.5 text-left text-[12.5px] font-medium text-ink-dim"
               >
                 <span className="hidden sm:inline">{dayName}</span>
                 <span className="sm:hidden">{dayName[0]}</span>
@@ -316,12 +316,12 @@ export default function Calendar() {
           </div>
 
           {/* Days Grid */}
-          <div className="kt-stagger--fade grid grid-cols-7 gap-1 sm:gap-2">
+          <div className="kt-cal__grid grid grid-cols-7">
             {/* Blank lead days */}
             {Array.from({ length: leadDays }).map((_, i) => (
               <div
                 key={`lead-${i}`}
-                className="min-h-[64px] sm:min-h-[105px] rounded-card bg-surface-2/30 border border-dashed border-line/50 opacity-40"
+                className="kt-cal__cell is-blank min-h-[72px] sm:min-h-[118px]"
               />
             ))}
 
@@ -339,27 +339,21 @@ export default function Calendar() {
                   key={d}
                   onClick={() => setSelectedDay(d)}
                   tabIndex={0}
-                  aria-label={`${MONTH_NAMES[month]} ${d}: ${evs.length === 0 ? 'no scheduled drops' : `${evs.length} scheduled drop${evs.length > 1 ? 's' : ''}`}`}
+                  aria-label={`${MONTH_NAMES[month]} ${d}: ${evs.length === 0 ? 'no posts scheduled' : `${evs.length} post${evs.length > 1 ? 's' : ''} scheduled`}`}
                   onKeyDown={(e) => {
                     if (e.key === 'Enter' || e.key === ' ') {
                       e.preventDefault();
                       setSelectedDay(d);
                     }
                   }}
-                  className={`group relative kt-focus min-h-[64px] sm:min-h-[110px] min-w-0 rounded-card border p-1 sm:p-2 text-left transition-all duration-150 cursor-pointer flex flex-col justify-between ${
-                    isSelected
-                      ? 'border-primary ring-2 ring-primary/20 bg-primary-soft/40'
-                      : 'border-line hover:border-line-strong bg-surface hover:bg-surface-2/40'
+                  className={`kt-cal__cell group relative kt-focus min-h-[72px] sm:min-h-[118px] min-w-0 p-1.5 sm:p-2.5 text-left cursor-pointer flex flex-col ${
+                    isSelected ? 'is-selected' : ''
                   }`}
                 >
                   <div className="flex items-center justify-between mb-1">
                     <span
-                      className={`text-[12.5px] font-semibold w-6 h-6 grid place-items-center rounded-full transition-colors ${
-                        isToday
-                          ? 'bg-primary text-on-primary font-bold'
-                          : isSelected
-                          ? 'text-primary font-bold'
-                          : 'text-ink-muted group-hover:text-ink'
+                      className={`text-[13px] font-medium w-6 h-6 grid place-items-center rounded-full tabular-nums ${
+                        isToday ? 'bg-[var(--accent)] text-[#1a0c00] font-semibold' : isSelected ? 'text-ink' : 'text-ink-muted group-hover:text-ink'
                       }`}
                     >
                       {d}
@@ -379,7 +373,7 @@ export default function Calendar() {
                   </div>
 
                   {/* Scheduled Post Pills in Date Cell */}
-                  <div className="space-y-1 my-auto overflow-hidden">
+                  <div className="mt-1.5 space-y-1 overflow-hidden">
                     {evs.slice(0, 2).map((ev) => {
                       const plat = (ev.platform || 'instagram') as SocialPlatform;
                       const cfg = PLATFORM_CONFIG[plat] || PLATFORM_CONFIG.instagram;
@@ -405,42 +399,30 @@ export default function Calendar() {
                                 setActivePostModal(ev);
                               }
                             }}
-                            className={`kt-focus flex items-center gap-1.5 px-1.5 py-0.5 rounded text-[11px] font-medium border leading-tight truncate transition-colors ${cfg.bg} ${cfg.color} ${cfg.border}`}
+                            className="kt-focus kt-cal__event flex items-center gap-1.5 truncate"
                           >
                             <Icon name={cfg.icon} size={12} className="shrink-0" />
                             <span className="hidden sm:inline truncate flex-1">
-                              {ev.video_title || 'Untitled drop'}
+                              {ev.video_title || 'Untitled post'}
                             </span>
                           </div>
                         </Tooltip>
                       );
                     })}
                     {evs.length > 2 && (
-                      <span className="block text-[11px] font-semibold text-primary px-1 text-right">
+                      <span className="block px-1 text-[11.5px] text-ink-muted">
                         +{evs.length - 2} more
                       </span>
                     )}
                   </div>
 
-                  {/* Bottom Day Status Indicator */}
-                  <div className="flex items-center justify-between text-[11px] text-ink-dim pt-1 border-t border-line/30">
-                    <span>{evs.length > 0 ? <>{evs.length}<span className="hidden sm:inline"> drops</span></> : '—'}</span>
-                    {evs.some((e) => e.status === 'published') && (
-                      <span
-                        role="img"
-                        aria-label="Has published content"
-                        className="w-1.5 h-1.5 rounded-full bg-success"
-                        title="Has published content"
-                      />
-                    )}
-                  </div>
                 </div>
               );
             })}
           </div>
             </div>
           </div>
-        </Card>
+        </div>
 
         {/* Side Rail: Day Inspector & Distribution Queue */}
         <div className="space-y-6">
@@ -499,7 +481,7 @@ export default function Calendar() {
             <div className="flex items-center justify-between mb-3">
               <h3 className="font-semibold text-ink text-[15px] flex items-center gap-2">
                 <Icon name="upcoming" size={17} className="text-primary" />
-                Upcoming Queue
+                Coming up
               </h3>
               <span className="text-[12px] text-ink-dim">
                 {upcomingQueue.length} queued

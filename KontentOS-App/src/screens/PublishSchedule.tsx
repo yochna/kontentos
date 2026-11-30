@@ -555,7 +555,7 @@ export default function PublishSchedule() {
         actions={
           <>
             <Button variant="secondary" icon="download" onClick={handleExportManualBundle}>
-              Export Bundle
+              Download bundle
             </Button>
             <Button icon="send" onClick={() => void handleScheduleDispatch()} disabled={busy || !selectedVideo}>
               {busy ? 'Scheduling…' : 'Schedule post'}
@@ -592,7 +592,7 @@ export default function PublishSchedule() {
           <Card className="p-5">
             <div className="flex items-center justify-between mb-3">
               <h2 className="font-semibold text-ink text-[15px] flex items-center gap-2">
-                <Icon name="movie" size={18} className="text-primary" /> Video
+                <span className="kt-step">1</span> Video
               </h2>
               {selectedVideo && (
                 <span className="text-xs text-ink-dim font-mono">
@@ -640,10 +640,10 @@ export default function PublishSchedule() {
             <div className="flex items-center justify-between mb-3">
               <div>
                 <h2 className="font-semibold text-ink text-[15px] flex items-center gap-2">
-                  <Icon name="hub" size={18} className="text-primary" /> Publishing Destinations
+                  <span className="kt-step">2</span> Where to post
                 </h2>
                 <p className="text-xs text-ink-muted mt-0.5">
-                  Choose where this dispatch goes. No platform API is connected yet, so KontentOS packages the
+                  Choose where this post goes. No platform API is connected yet, so KontentOS packages the
                   bundle and records the schedule — you post it yourself.
                 </p>
               </div>
@@ -721,7 +721,7 @@ export default function PublishSchedule() {
             <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
               <div>
                 <h2 className="font-semibold text-ink text-[15px] flex items-center gap-2">
-                  <Icon name="auto_fix_high" size={18} className="text-tertiary" /> Platform-Tailored Copy
+                  <span className="kt-step">3</span> Caption for each platform
                 </h2>
                 <p className="text-xs text-ink-muted mt-0.5">
                   The engine rewrites the hook and the caption for each channel. The tags are the ones you type.
@@ -951,17 +951,16 @@ export default function PublishSchedule() {
         </div>
 
         {/* Right Column: Platform Simulator & Peak Scheduling */}
-        <div className="space-y-5">
+        <div className="space-y-5 xl:sticky xl:top-4 xl:self-start">
           {/* Live Mobile Platform Simulator */}
           <Card className="p-5 flex flex-col items-center">
             <div className="w-full flex items-center justify-between mb-3">
               <div className="flex items-center gap-2">
-                <Icon name="phone_iphone" size={18} className="text-primary" />
-                <h2 className="font-semibold text-ink text-[15px]">
-                  {previewPlatform.charAt(0).toUpperCase() + previewPlatform.slice(1)} Feed Simulator
+                                <h2 className="font-semibold text-ink text-[15px]">
+                  {previewPlatform.charAt(0).toUpperCase() + previewPlatform.slice(1)} preview
                 </h2>
               </div>
-              <StatusPill tone="tertiary">Live Preview</StatusPill>
+              <span className="flex items-center gap-1.5 text-[12px] text-ink-dim"><i className="kt-rec" aria-hidden /> Live</span>
             </div>
 
             {/* Mobile Device Viewport */}
@@ -1077,8 +1076,8 @@ export default function PublishSchedule() {
           {/* Peak Timing & Scheduling Card */}
           <Card className="p-5 space-y-3.5">
             <div className="flex items-center gap-2">
-              <Icon name="schedule" size={18} className="text-tertiary" />
-              <h2 className="font-semibold text-ink text-[15px]">Quick schedule slots</h2>
+              <span className="kt-step">4</span>
+              <h2 className="font-semibold text-ink text-[15px]">When to post</h2>
             </div>
 
             {/* 1-Click Peak Slot Badges */}

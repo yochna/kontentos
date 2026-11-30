@@ -1,6 +1,6 @@
 ﻿import { useMemo, useRef, useState, useEffect } from 'react';
 import { Icon } from '@/lib/icons';
-import { AnimatedNumber, Button, Card, PageHeader, PageShell, Progress, Reveal, StatusPill, Badge } from '@/components/ui';
+import { AnimatedNumber, Button, PageHeader, PageShell, Progress } from '@/components/ui';
 import { Dialog, DialogClose, DialogContent, DialogTitle } from '@/components/ui/dialog';
 import {
   AlertDialog,
@@ -12,9 +12,8 @@ import {
   AlertDialogTitle,
 } from '@/components/ui/alert-dialog';
 import { notify } from '@/components/ui/toast';
-import { useNavPayload } from '@/lib/nav';
+import { navigate, useNavPayload } from '@/lib/nav';
 import { useStore } from '@/lib/store';
-import { ingestFeatures } from '@/data/mock';
 import { buildManualProject } from '@/lib/timeline';
 import { api } from '@/lib/api';
 import type { Video } from '@/lib/types';
@@ -35,12 +34,6 @@ const fmtBytes = (n: number) => {
 const fmtDuration = (s?: number) =>
   s ? `${Math.floor(s / 60)}:${String(Math.round(s % 60)).padStart(2, '0')}` : '0:00';
 
-const STATUS_TONE: Record<Video['status'], string> = {
-  ready: 'primary',
-  processing: 'tertiary',
-  uploading: 'secondary',
-  failed: 'neutral',
-};
 
 const fileBase = (title: string) =>
   (title || 'captions').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '') || 'captions';
@@ -58,6 +51,54 @@ function saveCaptionFile(text: string, fileName: string, mime: string) {
   a.click();
   a.remove();
   setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+function LibraryTile({
+  video,
+  onOpen,
+  onMagic,
+  onEdit,
+  onDelete,
+}: {
+  video: Video;
+  onOpen: () => void;
+  onMagic: () => void;
+  onEdit: () => void;
+  onDelete: () => void;
+}) {
+  const ref = useRef<HTMLVideoElement>(null);
+  const play = () => { void ref.current?.play().catch(() => undefined); };
+  const stop = () => {
+    if (!ref.current) return;
+    ref.current.pause();
+    ref.current.currentTime = 0.5;
+  };
+  const dur = fmtDuration(video.duration);
+  return (
+    <div className="kt-wall__tile group" onMouseEnter={play} onMouseLeave={stop}>
+      <button type="button" onClick={onOpen} onFocus={play} onBlur={stop} className="kt-wall__frame kt-focus" aria-label={`Open ${video.title}`}>
+        {video.media_available === false ? (
+          <OfflinePlate />
+        ) : video.thumbnail_url ? (
+          <img src={video.thumbnail_url} alt="" />
+        ) : (
+          <video ref={ref} src={`${video.file_url}#t=0.5`} muted loop playsInline preload="metadata" />
+        )}
+        {dur && <span className="kt-wall__tc kt-tc">{dur}</span>}
+        {video.status !== 'ready' && <span className="kt-wall__status">{video.status}</span>}
+      </button>
+      <div className="kt-wall__actions">
+        <button type="button" onClick={onMagic} className="kt-focus is-main"><Icon name="auto_awesome" size={15} fill={1} /> Make reel</button>
+        <button type="button" onClick={onEdit} className="kt-focus" aria-label={`Edit ${video.title}`}><Icon name="movie_edit" size={16} /></button>
+        <button type="button" onClick={onDelete} className="kt-focus" aria-label={`Delete ${video.title}`}><Icon name="delete" size={16} /></button>
+      </div>
+      <div className="mt-2.5 truncate text-[13.5px] font-medium text-ink">{video.title}</div>
+      <div className="flex justify-between text-[12px] text-ink-dim">
+        <span>{new Date(video.created_at).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })}</span>
+        <span>{video.aspect_ratio || ''}</span>
+      </div>
+    </div>
+  );
 }
 
 export default function ContentLibrary() {
@@ -78,6 +119,7 @@ export default function ContentLibrary() {
   const [currentFile, setCurrentFile] = useState<string | null>(null);
   const [inspectVideo, setInspectVideo] = useState<Video | null>(null);
   const [searchQuery, setSearchQuery] = useState('');
+  const [shape, setShape] = useState<'all' | 'vertical' | 'other'>('all');
   // One dialog for both delete affordances — the row's trash icon and the inspector's footer —
   // so a clip is never deleted by two different questions.
   const [pendingDelete, setPendingDelete] = useState<Video | null>(null);
@@ -91,13 +133,17 @@ export default function ContentLibrary() {
   const used = useMemo(() => videos.reduce((sum, v) => sum + (v.file_size || 0), 0), [videos]);
   const totalSec = useMemo(() => videos.reduce((sum, v) => sum + (v.duration || 0), 0), [videos]);
 
-  const filteredVideos = useMemo(() => {
+  const searchedVideos = useMemo(() => {
     if (!searchQuery.trim()) return videos;
     const q = searchQuery.toLowerCase();
     return videos.filter(
       (v) => v.title.toLowerCase().includes(q) || (v.description && v.description.toLowerCase().includes(q)),
     );
   }, [videos, searchQuery]);
+  const filteredVideos = useMemo(
+    () => searchedVideos.filter((v) => shape === 'all' || (shape === 'vertical') === (v.aspect_ratio === '9:16')),
+    [searchedVideos, shape]
+  );
 
   async function handleFiles(files: FileList | null) {
     if (!files || !files.length) return;
@@ -162,11 +208,11 @@ export default function ContentLibrary() {
       <PageHeader
         eyebrow="Library"
         icon="grid_view"
-        title="Everything you have made"
+        title="Library"
         description={
           online
-            ? 'Every take you have intaked and every cut you have saved, in one searchable grid.'
-            : 'Backend offline — showing cached assets.'
+            ? 'Every clip you uploaded and every reel Magic Click made. Hover to preview.'
+            : 'Offline — showing the clips this browser remembers.'
         }
         actions={
           <>
@@ -187,7 +233,7 @@ export default function ContentLibrary() {
               disabled={busy}
               onClick={() => fileRef.current?.click()}
             >
-              {busy ? `Uploading ${progress}%` : 'Ingest media'}
+              {busy ? `Uploading ${progress}%` : 'Upload'}
             </Button>
           </>
         }
@@ -220,45 +266,6 @@ export default function ContentLibrary() {
         </div>
       )}
 
-      {/* Storage & Vault Statistics Banner */}
-      <div className="grid grid-cols-1 md:grid-cols-3 gap-4 mb-6">
-        <Card className="p-4">
-          <div className="flex items-center justify-between mb-2">
-            <div className="text-xs font-semibold text-ink flex items-center gap-1.5">
-              <Icon name="storage" size={16} className="text-primary" /> Workspace Storage
-            </div>
-            <span className="text-xs font-mono text-ink-dim tabular-nums">{fmtBytes(used)}</span>
-          </div>
-          {/* No ceiling is drawn: this workspace has no quota behind it, and Render's free disk is
-              sized by the host, not promised by us. Only what the vault actually holds is shown. */}
-          <p className="text-[12px] text-ink-dim">
-            {videos.length} {videos.length === 1 ? 'file' : 'files'} on this account · up to 2 GB per clip
-          </p>
-        </Card>
-
-        <Card className="p-4 flex items-center justify-between">
-          <div>
-            <div className="text-xs text-ink-dim tracking-[0.01em] font-semibold">Total Assets</div>
-            <div className="font-display text-[22px] text-ink font-semibold mt-0.5">{videos.length} clips</div>
-          </div>
-          <span className="w-10 h-10 rounded-btn bg-primary-soft text-primary grid place-items-center">
-            <Icon name="video_library" size={20} />
-          </span>
-        </Card>
-
-        <Card className="p-4 flex items-center justify-between">
-          <div>
-            <div className="text-xs text-ink-dim tracking-[0.01em] font-semibold">Total Runtime</div>
-            <div className="font-display text-[22px] text-ink font-semibold mt-0.5">
-              {Math.floor(totalSec / 60)}m {Math.round(totalSec % 60)}s
-            </div>
-          </div>
-          <span className="w-10 h-10 rounded-btn bg-tertiary/15 text-danger-ink grid place-items-center">
-            <Icon name="timer" size={20} />
-          </span>
-        </Card>
-      </div>
-
       {/* Upload Progress Status Banner */}
       {busy && (
         <div className="mb-6 p-4 rounded-card bg-surface-2 border border-line flex items-center justify-between gap-4 kt-dialog">
@@ -281,200 +288,67 @@ export default function ContentLibrary() {
         </div>
       )}
 
-      {/* Main Grid: Assets Shelf + Ingest Dropzone */}
-      <div className="grid grid-cols-1 xl:grid-cols-[1fr_320px] gap-6">
-        {/* Left Column: Search & Videos Grid */}
-        <div className="space-y-4">
-          {/* Search bar */}
-          <div className="relative">
-            <Icon
-              name="search"
-              size={18}
-              className="absolute left-3.5 top-1/2 -translate-y-1/2 text-ink-dim pointer-events-none"
-            />
-            <input
-              type="text"
-              value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder="Search assets by title, keyword, or metadata..."
-              className="w-full pl-10 pr-4 py-2.5 rounded-btn bg-surface border border-line text-sm text-ink placeholder:text-ink-dim/70 focus:outline-none focus:ring-2 focus:ring-primary/20 focus:border-primary shadow-2xs"
-            />
-          </div>
-
-          {/* Video Cards Grid */}
-          {loading ? (
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-              {[0, 1, 2, 3].map((i) => (
-                <Card key={i} className="h-[140px] animate-pulse bg-surface-2" />
-              ))}
-            </div>
-          ) : filteredVideos.length === 0 ? (
-            <Card className="p-12 text-center">
-              <span className="grid place-items-center w-14 h-14 rounded-full bg-primary-soft text-primary mx-auto mb-3">
-                <Icon name="upload" size={26} />
-              </span>
-              <h3 className="font-display text-[20px] text-ink">
-                {searchQuery ? 'No matching assets found' : 'No uploads in vault yet'}
-              </h3>
-              <p className="text-[13.5px] text-ink-muted mt-1 max-w-sm mx-auto">
-                {searchQuery
-                  ? 'Try searching with a different keyword or clear the search query.'
-                  : 'Ingest raw phone footage or camera files. KontentOS automatically indexes speech and prepares cuts.'}
-              </p>
-              {!searchQuery && (
-                <Button className="mt-4 mx-auto" icon="cloud_upload" onClick={() => fileRef.current?.click()}>
-                  Upload First Clip
-                </Button>
-              )}
-            </Card>
-          ) : (
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-              {filteredVideos.map((v, i) => {
-                const dur = fmtDuration(v.duration);
-                return (
-                  <Reveal key={v.id} delay={i * 60} className="h-full">
-                  <Card
-                    hover
-                    onClick={() => setInspectVideo(v)}
-                    className="h-full overflow-hidden flex flex-col sm:flex-row cursor-pointer group"
-                  >
-                    {/* Thumbnail / Video Viewport */}
-                    <div className="sm:w-[135px] aspect-[9/16] sm:aspect-auto relative bg-black shrink-0 overflow-hidden">
-                      {v.media_available === false ? (
-                        <OfflinePlate />
-                      ) : v.thumbnail_url ? (
-                        <img
-                          src={v.thumbnail_url}
-                          alt=""
-                          className="w-full h-full object-cover transition-transform duration-300"
-                        />
-                      ) : v.file_url ? (
-                        <video
-                          src={v.file_url}
-                          crossOrigin="anonymous"
-                          className="w-full h-full object-cover block"
-                          muted
-                          preload="metadata"
-                        />
-                      ) : (
-                        <div
-                          className="w-full h-full"
-                          style={{ background: '#1E2522' }}
-                        />
-                      )}
-                      <span className="absolute inset-0 grid place-items-center bg-black/25 opacity-0 group-hover:opacity-100 transition-opacity text-white">
-                        <Icon name="play_circle" size={32} />
-                      </span>
-                      {dur && (
-                        <span className="absolute bottom-1.5 right-1.5 text-[11px] font-mono font-semibold text-white bg-black/70 rounded px-1.5 py-0.5">
-                          {dur}
-                        </span>
-                      )}
-                    </div>
-
-                    {/* Metadata & Actions */}
-                    <div className="p-4 flex flex-col justify-between gap-2 min-w-0 flex-1">
-                      <div>
-                        <div className="flex items-center justify-between gap-2 mb-1">
-                          <StatusPill tone={STATUS_TONE[v.status] || 'neutral'} pulse={v.status === 'processing' || v.status === 'uploading'}>
-                            {v.status}
-                          </StatusPill>
-                          <div className="flex items-center gap-1">
-                            <Tooltip side="left" content="Open in Raw Studio">
-                              <button
-                                type="button"
-                                onClick={(e) => {
-                                  e.stopPropagation();
-                                  handleOpenInRawStudio(v);
-                                }}
-                                aria-label={`Open ${v.title} in Raw Studio`}
-                                className="w-7 h-7 rounded-btn hover:bg-surface-2 grid place-items-center text-ink-muted hover:text-primary transition-colors kt-focus"
-                              >
-                                <Icon name="movie" size={15} />
-                              </button>
-                            </Tooltip>
-                            <Tooltip side="left" content="Delete clip">
-                              <button
-                                type="button"
-                                onClick={(e) => {
-                                  e.stopPropagation();
-                                  setPendingDelete(v);
-                                }}
-                                aria-label={`Delete ${v.title}`}
-                                className="w-7 h-7 rounded-btn hover:bg-danger/10 grid place-items-center text-ink-dim hover:text-danger-ink transition-colors kt-focus"
-                              >
-                                <Icon name="delete" size={15} />
-                              </button>
-                            </Tooltip>
-                          </div>
-                        </div>
-
-                        <h3 className="font-semibold text-sm text-ink leading-snug line-clamp-2 group-hover:text-primary transition-colors">
-                          {v.title}
-                        </h3>
-                        <p className="text-xs text-ink-muted line-clamp-1 mt-0.5">
-                          {v.description || 'Raw 1-take recording'}
-                        </p>
-                      </div>
-
-                      <div className="pt-2 border-t border-line/60 flex items-center justify-between text-[11px] text-ink-dim">
-                        <span className="font-mono">{fmtBytes(v.file_size || 0)}</span>
-                        <span>{new Date(v.created_at).toLocaleDateString()}</span>
-                      </div>
-                    </div>
-                  </Card>
-                  </Reveal>
-                );
-              })}
-            </div>
-          )}
+      {/* Toolbar */}
+      <div className="kt-lib-bar">
+        <div className="relative min-w-[220px] flex-1">
+          <Icon name="search" size={17} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-ink-dim" />
+          <input
+            type="text"
+            value={searchQuery}
+            onChange={(e) => setSearchQuery(e.target.value)}
+            placeholder="Search clips"
+            aria-label="Search clips"
+            className="h-9 w-full rounded-[8px] border border-line bg-surface pl-9 pr-3 text-[13.5px] text-ink placeholder:text-ink-dim focus:border-line-strong focus:outline-none"
+          />
         </div>
-
-        {/* Right Column: Ingest Dropzone & Intelligence Capabilities */}
-        <div className="space-y-4">
-          <Card className="p-5">
-            <button
-              onClick={() => fileRef.current?.click()}
-              onDragEnter={(e) => e.stopPropagation()}
-              onDragOver={(e) => {
-                e.preventDefault();
-                e.stopPropagation();
-              }}
-              onDrop={(e) => {
-                e.preventDefault();
-                // The bench has a global drop zone; without this the same files are intaked twice.
-                e.stopPropagation();
-                void handleFiles(e.dataTransfer.files);
-              }}
-              className="w-full rounded-card border-2 border-dashed border-line hover:border-primary bg-surface-2/40 grid place-items-center text-center py-8 px-4 transition-colors kt-focus"
-            >
-              <span className="grid place-items-center w-12 h-12 rounded-full bg-primary-soft text-primary mb-3">
-                <Icon name="cloud_upload" size={24} />
-              </span>
-              <span className="text-[14px] font-semibold text-ink">Drop footage here to ingest</span>
-              <span className="text-xs text-ink-dim mt-1">MP4, MOV, WEBM · Up to 2 GB per clip</span>
-              <span className="mt-3 text-xs font-semibold text-primary inline-flex items-center gap-1">
-                <Icon name="add" size={14} /> Browse local files
-              </span>
+        <div className="kt-seg" role="tablist" aria-label="Filter by shape">
+          {([['all', 'All'], ['vertical', '9:16'], ['other', 'Other']] as const).map(([id, label]) => (
+            <button key={id} type="button" role="tab" aria-selected={shape === id} className={shape === id ? 'is-on' : ''} onClick={() => setShape(id)}>
+              {label}
             </button>
-          </Card>
-
-          <Card className="p-5 space-y-3">
-            <div className="flex items-center gap-2">
-              <Icon name="auto_awesome" size={18} className="text-tertiary" />
-              <h3 className="font-semibold text-ink text-sm">Automated Ingest Intelligence</h3>
-            </div>
-            <div className="space-y-2.5">
-              {ingestFeatures.map((f) => (
-                <div key={f} className="flex items-start gap-2.5 text-xs text-ink-muted leading-relaxed">
-                  <Icon name="check_circle" size={15} className="text-primary shrink-0 mt-0.5" />
-                  <span>{f}</span>
-                </div>
-              ))}
-            </div>
-          </Card>
+          ))}
         </div>
+        <dl className="kt-lib-stats">
+          <div><dt>Clips</dt><dd>{videos.length}</dd></div>
+          <div><dt>Runtime</dt><dd>{Math.floor(totalSec / 60)}m {Math.round(totalSec % 60)}s</dd></div>
+          <div><dt>Storage</dt><dd>{fmtBytes(used)}</dd></div>
+        </dl>
       </div>
+
+      {loading ? (
+        <div className="kt-wall">
+          {[0, 1, 2, 3, 4].map((i) => (
+            <div key={i} className="kt-wall__ph" />
+          ))}
+        </div>
+      ) : filteredVideos.length === 0 ? (
+        <button
+          type="button"
+          onClick={() => fileRef.current?.click()}
+          onDragOver={(e) => { e.preventDefault(); e.stopPropagation(); }}
+          onDrop={(e) => { e.preventDefault(); e.stopPropagation(); void handleFiles(e.dataTransfer.files); }}
+          className="kt-focus grid w-full place-items-center rounded-[16px] border border-dashed border-line-strong px-6 py-20 text-center hover:border-ink-dim"
+        >
+          <Icon name="video_call" size={28} className="text-ink-muted" />
+          <span className="mt-3 text-[17px] font-semibold text-ink">{searchQuery ? 'No clips match that search' : 'Drop your first video here'}</span>
+          <span className="mt-1 text-[13.5px] text-ink-muted">
+            {searchQuery ? 'Try another word, or clear the search.' : 'MP4, MOV or WebM, up to 2 GB. Speech is transcribed automatically.'}
+          </span>
+        </button>
+      ) : (
+        <div className="kt-wall">
+          {filteredVideos.map((v) => (
+            <LibraryTile
+              key={v.id}
+              video={v}
+              onOpen={() => setInspectVideo(v)}
+              onMagic={() => navigate('create', { videoId: v.id })}
+              onEdit={() => handleOpenInRawStudio(v)}
+              onDelete={() => setPendingDelete(v)}
+            />
+          ))}
+        </div>
+      )}
 
       {/* Video Detail & Speech Inspector Modal */}
       {inspectVideo && (
