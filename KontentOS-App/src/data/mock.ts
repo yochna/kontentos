@@ -173,10 +173,10 @@ export const settingsSections = [
 ];
 
 export const thumbGradient: Record<string, string> = {
-  a: 'linear-gradient(135deg,#285c4d,#4d7365)',
-  b: 'linear-gradient(135deg,#3c6e7a,#5b8a9c)',
-  c: 'linear-gradient(135deg,#6b5b95,#7d6b8f)',
-  d: 'linear-gradient(135deg,#b08233,#c98a58)',
-  e: 'linear-gradient(135deg,#4d7c5f,#6e9c88)',
-  f: 'linear-gradient(135deg,#a86a4a,#c98a58)',
+  a: '#2f5d50',
+  b: '#3c6e7a',
+  c: '#5e4f8c',
+  d: '#a4772f',
+  e: '#4d7c5f',
+  f: '#a0623f',
 };

@@ -776,7 +776,7 @@ export const ReelPreview = forwardRef<ReelHandle, Props>(function ReelPreview(
           <div
             className="absolute inset-0 w-full h-full"
             style={{
-              background: 'linear-gradient(160deg,#285c4d,#3c6e7a 60%,#14171a)',
+              background: '#1f3d36',
             }}
           />
         )}

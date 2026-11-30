@@ -493,7 +493,6 @@ export function Thumb({
       className={`relative overflow-hidden rounded-t-card ${aspect} ${className}`}
       style={{ background: thumbGradient[k] || thumbGradient.a }}
     >
-      <div className="absolute inset-0 opacity-[0.14] [background-image:radial-gradient(circle_at_20%_20%,#fff_1px,transparent_1px)] [background-size:14px_14px]" />
       {children}
     </div>
   );

@@ -185,10 +185,6 @@ export default function Ideas() {
     <PageShell>
       {/* Spark engine banner */}
       <Card className="kt-sheen mb-6 overflow-hidden p-6 relative sm:p-8">
-        <div
-          className="absolute -right-10 -top-10 w-64 h-64 rounded-full opacity-[0.14]"
-          style={{ background: 'radial-gradient(circle,var(--primary),transparent 70%)' }}
-        />
         <div className="kt-signal" aria-hidden="true">
           <span />
           <span />
@@ -358,7 +354,7 @@ export default function Ideas() {
                     {/* Both chips live at the dark end of the scrim. A tinted badge is built for dark
                         chrome, and on the bright top of a photo its text measured under 2:1 — the
                         same reason the hero card below already keeps its badge at the bottom. */}
-                    <span className="absolute inset-0 bg-gradient-to-t from-black/75 via-black/20 to-transparent" />
+                    <span className="absolute inset-0 bg-black/40" />
                     <span className="absolute bottom-2 left-2">
                       <Badge tone={idea.categoryTone}>{idea.category}</Badge>
                     </span>
@@ -493,7 +489,7 @@ function BlueprintDrawer({
         <div className="flex-1 overflow-y-auto p-5 space-y-6">
           <div className="relative aspect-[16/9] rounded-card overflow-hidden -mx-5 -mt-5 mb-0">
             <IdeaImage id={idea.imageId} alt={idea.imageAlt} eager />
-            <div className="absolute inset-0 bg-gradient-to-t from-black/85 via-black/35 to-transparent" />
+            <div className="absolute inset-0 bg-black/50" />
             <div className="absolute bottom-3 left-4 right-4">
               <Badge tone={idea.categoryTone}>{b.focus}</Badge>
               <h3 className="font-display text-[21px] sm:text-[23px] leading-snug text-white mt-2 drop-shadow">

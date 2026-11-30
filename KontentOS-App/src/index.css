@@ -19,8 +19,8 @@
 [data-theme='dark'] {
   color-scheme: dark;
 
-  /* Studio night: deep ink-blue black, crisp hairlines, one vivid violet signal and a
-     violet → pink → amber "magic" gradient reserved for the one-click actions. */
+  /* Studio night: near-black neutrals, crisp hairlines and one solid violet signal.
+     Flat colour only: no gradients anywhere in the chrome. */
   --app: #07070b;
   --surface: #0f1016;
   --surface-2: #161721;
@@ -32,8 +32,8 @@
   --ink-muted: #b0b3c6;
   --ink-dim: #8186a0;
 
-  --primary: #9b87ff;
-  --primary-hover: #b6a7ff;
+  --primary: #9d8cff;
+  --primary-hover: #b4a7ff;
   --on-primary: #0b0820;
   --primary-soft: rgba(155, 135, 255, 0.14);
 
@@ -42,9 +42,10 @@
   --tertiary: #ff8a6b;
   --tertiary-soft: rgba(255, 138, 107, 0.13);
 
-  --magic-1: #8b5cf6;
-  --magic-2: #ec4899;
-  --magic-3: #f59e0b;
+  --accent: #7b61ff;
+  --accent-hover: #8f79ff;
+  --on-accent: #ffffff;
+  --accent-soft: rgba(123, 97, 255, 0.14);
 
   --success: #4ade80;
   --warning: #fbbf24;
@@ -86,9 +87,10 @@
   --tertiary: #d9542f;
   --tertiary-soft: rgba(217, 84, 47, 0.1);
 
-  --magic-1: #7c3aed;
-  --magic-2: #db2777;
-  --magic-3: #ea8a06;
+  --accent: #5b3df5;
+  --accent-hover: #4a2ee0;
+  --on-accent: #ffffff;
+  --accent-soft: rgba(91, 61, 245, 0.1);
 
   --success: #16a34a;
   --warning: #b45309;
@@ -202,10 +204,6 @@ body,
 body {
   margin: 0;
   background-color: var(--app);
-  /* Barely-there cool wash: enough to give the room depth, never enough to read as decoration. */
-  background-image:
-    radial-gradient(70% 48% at 8% -10%, color-mix(in srgb, var(--primary) 4%, transparent), transparent 70%),
-    radial-gradient(56% 42% at 96% -8%, color-mix(in srgb, var(--secondary) 3%, transparent), transparent 72%);
   background-attachment: fixed;
   color: var(--ink);
   font-family: var(--font-body);
@@ -283,7 +281,7 @@ h4 {
 
 /* A plate is a flat machined surface. It answers the pointer with a clearer edge, never a lift. */
 .kt-plate {
-  background-image: linear-gradient(180deg, color-mix(in srgb, var(--surface-2) 38%, transparent), transparent 34%);
+  background-image: none;
   box-shadow: var(--shadow-1);
 }
 .kt-plate:hover {
@@ -293,14 +291,14 @@ h4 {
 
 /* Reserved for the one hero panel that needs a signal line, not a glow. */
 .kt-sheen {
-  background-image: linear-gradient(180deg, color-mix(in srgb, var(--primary) 5%, transparent), transparent 38%);
+  background-image: none;
 }
 .kt-sheen::after {
   content: '';
   position: absolute;
   inset: 0 0 auto;
   height: 1px;
-  background: linear-gradient(90deg, transparent, color-mix(in srgb, var(--primary) 55%, transparent), transparent);
+  background: color-mix(in srgb, var(--primary) 45%, transparent);
   opacity: 0.6;
 }
 
@@ -317,7 +315,7 @@ h4 {
 
 /* Station page head: a quiet editorial masthead. The station glyph is almost invisible texture. */
 .kt-page-head {
-  background-image: linear-gradient(180deg, color-mix(in srgb, var(--surface-2) 55%, transparent), transparent 70%);
+  background-image: none;
   box-shadow: var(--shadow-1);
 }
 .kt-page-head::before {
@@ -325,19 +323,17 @@ h4 {
   position: absolute;
   inset: 0 auto 0 0;
   width: 2px;
-  background: linear-gradient(to bottom, var(--primary), transparent 82%);
+  background: var(--primary);
   opacity: 0.7;
 }
 .kt-page-head__wash {
   position: absolute;
   inset: 0;
   pointer-events: none;
-  background-image: radial-gradient(circle at 1px 1px, var(--kt-shimmer) 1px, transparent 0);
+  background-image: none;
   background-size: 24px 24px;
   opacity: 0.22;
-  -webkit-mask-image: linear-gradient(90deg, transparent, black 28%, transparent 84%);
-  mask-image: linear-gradient(90deg, transparent, black 28%, transparent 84%);
-}
+    }
 .kt-page-head__mark {
   position: absolute;
   right: 28px;
@@ -376,7 +372,7 @@ h4 {
   box-shadow: inset 0 1px 0 var(--splash-shine), 0 8px 20px -12px color-mix(in srgb, var(--primary) 70%, transparent);
 }
 .kt-btn-secondary {
-  background-image: linear-gradient(180deg, color-mix(in srgb, var(--surface-2) 80%, transparent), transparent);
+  background-image: none;
   box-shadow: inset 0 1px 0 var(--kt-shimmer);
 }
 
@@ -417,7 +413,7 @@ h4 {
 .kt-signal span {
   width: 3px;
   border-radius: 3px;
-  background: linear-gradient(to top, var(--primary), transparent);
+  background: var(--primary);
   animation: ktSignal 1.9s ease-in-out infinite alternate;
 }
 .kt-signal span:nth-child(1) { height: 34%; animation-delay: -200ms; }
@@ -521,7 +517,7 @@ h4 {
   width: 120vmin;
   height: 120vmin;
   border-radius: 50%;
-  background: radial-gradient(circle at 50% 50%, var(--splash-glow), transparent 60%);
+  background: none;
   filter: blur(6px);
   opacity: 0;
   animation: ktGlow 3.6s ease-in-out forwards;
@@ -567,7 +563,7 @@ h4 {
   left: -60%;
   width: 45%;
   height: 100%;
-  background: linear-gradient(105deg, transparent, var(--splash-shine), transparent);
+  background: none;
   transform: skewX(-18deg);
   opacity: 0;
   animation: ktShine 900ms ease-in-out 700ms;
@@ -765,7 +761,7 @@ h4 {
     content: '';
     position: absolute;
     inset: 0;
-    background: linear-gradient(90deg, transparent, var(--kt-shimmer), transparent);
+    background: var(--kt-shimmer);
     transform: translateX(-110%);
     animation: ktShimmer 1400ms ease-in-out infinite;
   }
@@ -798,15 +794,7 @@ h4 {
     content: '';
     position: absolute;
     inset: 0;
-    background-image: linear-gradient(
-      115deg,
-      rgba(255, 255, 255, 0.26) 25%,
-      transparent 25%,
-      transparent 50%,
-      rgba(255, 255, 255, 0.26) 50%,
-      rgba(255, 255, 255, 0.26) 75%,
-      transparent 75%
-    );
+    background-image: none;
     background-size: 22px 22px;
     animation: ktStripes 900ms linear infinite;
   }
@@ -824,7 +812,7 @@ h4 {
     position: absolute;
     inset: 0 auto 0 0;
     width: 30%;
-    background: linear-gradient(90deg, transparent, var(--primary), transparent);
+    background: var(--primary);
     animation: ktRail 6s linear infinite;
   }
 
@@ -893,12 +881,12 @@ h4 {
 
   /* The room is deliberately quiet: a single cool wash, no decorative light pools. */
   .kt-bench {
-    background-image: radial-gradient(70% 50% at 0% -10%, color-mix(in srgb, var(--primary) 4%, transparent), transparent 70%);
+    background-image: none;
   }
 
   /* The spine is an instrument column, not a lit menu. */
   .kt-spine {
-    background-image: linear-gradient(180deg, color-mix(in srgb, var(--surface-2) 45%, transparent), transparent 34%);
+    background-image: none;
   }
   .kt-brand-bay {
     background-image: none;
@@ -950,15 +938,13 @@ h4 {
   /* --- machine table backdrop ----------------------------------------------
      A quiet surface with depth, not a glowing stage. The work is the content. */
   .kt-graph {
-    background-image:
-      radial-gradient(120% 70% at 50% -12%, color-mix(in srgb, var(--surface-2) 60%, transparent), transparent 62%),
-      linear-gradient(to bottom, transparent 0%, color-mix(in srgb, var(--app) 42%, transparent) 78%, var(--app) 100%);
+    background-image: none;
   }
 
   /* The rail, dock and inspector are bench fixtures: hairline structure, no warm glow. */
   .kt-rail {
     position: relative;
-    background-image: linear-gradient(90deg, color-mix(in srgb, var(--primary) 3%, transparent), transparent 34%);
+    background-image: none;
   }
   .kt-rail::after {
     content: '';
@@ -968,7 +954,7 @@ h4 {
     background: var(--line);
   }
   .kt-dock {
-    background-image: linear-gradient(180deg, color-mix(in srgb, var(--surface-2) 55%, transparent), transparent 70%);
+    background-image: none;
   }
   .kt-command-trigger {
     border-radius: 8px;
@@ -979,7 +965,7 @@ h4 {
     background: var(--primary-soft);
   }
   .kt-inspector {
-    background-image: linear-gradient(180deg, color-mix(in srgb, var(--surface-2) 35%, transparent), transparent 30%);
+    background-image: none;
     box-shadow: -18px 0 50px rgba(0, 0, 0, 0.22);
   }
 
@@ -1025,13 +1011,7 @@ h4 {
      holding the surface so hover and the fill bar keep working. */
   .kt-safelight {
     opacity: 0;
-    background: linear-gradient(
-      100deg,
-      transparent 20%,
-      var(--primary-soft) 48%,
-      rgba(255, 255, 255, 0.09) 56%,
-      transparent 82%
-    );
+    background: var(--primary);
   }
   .kt-cut-tile[data-selected='true'] .kt-safelight {
     animation: ktSafelight 640ms var(--kt-ease-out) backwards;
@@ -1325,17 +1305,16 @@ h4 {
 
 
 /* ==========================================================================
-   Sidebar + Magic Click accents
+   Sidebar + Magic Click accents (flat)
    ========================================================================== */
 .kt-logo {
-  background: linear-gradient(135deg, var(--magic-1), var(--magic-2) 70%, var(--magic-3));
-  box-shadow: 0 6px 18px -6px var(--magic-1);
+  background: var(--accent);
 }
 .kt-magic-btn {
-  background: linear-gradient(100deg, var(--magic-1), var(--magic-2) 70%, var(--magic-3));
-  background-size: 150% 100%;
-  box-shadow: 0 10px 24px -12px var(--magic-1), inset 0 1px 0 rgba(255, 255, 255, 0.22);
-  transition: background-position 0.3s, transform 0.15s, box-shadow 0.2s;
+  background: var(--accent);
+  color: var(--on-accent);
+  box-shadow: 0 1px 0 rgba(255, 255, 255, 0.14) inset, 0 6px 16px -10px rgba(0, 0, 0, 0.6);
+  transition: background-color 0.15s, transform 0.15s;
 }
-.kt-magic-btn:hover { background-position: 100% 0; transform: translateY(-1px); }
-.kt-magic-btn.is-on { box-shadow: 0 0 0 2px var(--surface), 0 0 0 4px color-mix(in srgb, var(--magic-1) 60%, transparent), 0 12px 28px -12px var(--magic-2); }
+.kt-magic-btn:hover { background: var(--accent-hover); transform: translateY(-1px); }
+.kt-magic-btn.is-on { box-shadow: 0 0 0 2px var(--surface), 0 0 0 4px var(--accent); }

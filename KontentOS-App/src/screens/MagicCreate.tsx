@@ -108,7 +108,13 @@ export default function MagicCreate() {
   }, []);
 
   const library = useMemo(
-    () => store.videos.filter((v) => v.status === 'ready' && v.media_available !== false && !/·/.test(v.title)).slice(0, 8),
+    () => {
+      const seen = new Set<string>();
+      return store.videos
+        .filter((v) => v.status === 'ready' && v.media_available !== false && !/·/.test(v.title))
+        .filter((v) => (seen.has(v.title) ? false : (seen.add(v.title), true)))
+        .slice(0, 4);
+    },
     [store.videos]
   );
   const picked = store.videos.find((v) => v.id === videoId) ?? null;
@@ -318,7 +324,6 @@ export default function MagicCreate() {
 
   return (
     <div className="mc-root">
-      <div className="mc-glow" aria-hidden />
       {phase.kind === 'done' && job?.bundle ? (
         <Result job={job} onNew={reset} onRestyle={(id) => { setLook(id); reset(); }} />
       ) : (
@@ -327,12 +332,18 @@ export default function MagicCreate() {
             <span className="mc-pill"><Icon name="auto_awesome" size={14} fill={1} /> Magic Click</span>
             <h1 className="mc-title">
               One clip in.<br />
-              <span className="mc-gradient-text">A post-ready reel out.</span>
+              <span className="mc-accent">A post-ready reel out.</span>
             </h1>
             <p className="mc-sub">
-              Upload a clip, pick a look, press once. You get an edited 9:16 reel with captions, music and jump cuts —
-              plus a carousel and the caption copy. Just hit publish.
+              Upload a clip and pick a look. You get an edited vertical reel with captions, music and jump cuts,
+              plus a carousel and the caption — ready to publish.
             </p>
+            <ul className="mc-proof" aria-label="What you get">
+              <li><Icon name="movie" size={16} /> 9:16 reel</li>
+              <li><Icon name="view_carousel" size={16} /> Carousel</li>
+              <li><Icon name="notes" size={16} /> Caption &amp; hashtags</li>
+              <li><Icon name="subtitles" size={16} /> SRT files</li>
+            </ul>
           </header>
 
           {working || phase.kind === 'failed' || phase.kind === 'script' ? (
@@ -462,12 +473,21 @@ export default function MagicCreate() {
                 </div>
               </section>
 
-              <div className="mc-cta">
+              <div className="mc-dock" role="region" aria-label="Generate">
+                <div className="mc-dock-summary">
+                  <span className={`mc-dock-item ${ready ? 'is-set' : ''}`}>
+                    <Icon name={ready ? 'check_circle' : 'radio_button_unchecked'} size={18} fill={ready ? 1 : 0} />
+                    <span>{ready ? (file?.name || picked?.title || 'Clip ready') : 'Add a clip'}</span>
+                  </span>
+                  <span className="mc-dock-item is-set">
+                    <Icon name="check_circle" size={18} fill={1} />
+                    <span>{LOOKS.find((l) => l.id === look)?.name}{music ? ' · music on' : ''}</span>
+                  </span>
+                </div>
                 <button type="button" className="mc-btn mc-btn-magic mc-btn-xl" onClick={go} disabled={!ready}>
-                  <Icon name="auto_awesome" size={22} fill={1} />
-                  Generate reel, carousel &amp; caption
+                  <Icon name="auto_awesome" size={20} fill={1} />
+                  Generate reel
                 </button>
-                <p>Usually under two minutes · nothing is posted until you say so</p>
               </div>
 
               <section className="mc-what">
@@ -535,6 +555,7 @@ function LookPreview({ kind }: { kind: LookCard['preview'] }) {
   return (
     <div className={`mc-lp mc-lp-${kind}`} aria-hidden>
       <div className="mc-lp-bg" />
+      <div className="mc-lp-person"><i /><b /></div>
       {kind === 'bold' && <div className="mc-lp-cap"><b>STOP</b> <em>SCROLLING</em></div>}
       {kind === 'box' && <div className="mc-lp-cap">THIS <mark>CHANGES</mark></div>}
       {kind === 'product' && <div className="mc-lp-cap">MEET <mark>THE APP</mark></div>}
