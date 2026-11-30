@@ -298,7 +298,7 @@ export default function RawReel() {
       setResult(null);
       resetVariants();
       selectCut(lastId);
-      notify.ok(`${uploadedCount} ${uploadedCount === 1 ? 'take' : 'takes'} on the bench.`);
+      notify.ok(`${uploadedCount} ${uploadedCount === 1 ? 'clip' : 'clips'} uploaded.`);
     }
     if (failures.length) {
       notify.bad(`${failures.length} of ${plan.files.length} takes failed — ${failures[0]}`);
@@ -575,10 +575,10 @@ export default function RawReel() {
       />
 
       <PageHeader
-        eyebrow="In · Intake"
+        eyebrow="Uploads"
         icon="smart_display"
-        title="Bring in the raw take"
-        description="One source, two routes. Keep full control in the studio, or generate three considered cuts and export only the one you choose."
+        title="Your footage"
+        description="Upload clips, check the transcript and preview the cut. Open one in the editor, or let Magic Click finish it for you."
         actions={
           <>
             {video && transcripts[video.id] === 'working' && (
@@ -677,7 +677,7 @@ export default function RawReel() {
           {/* Step 1: Raw Footage Tray */}
           <Card className="p-5">
             <div className="flex items-center justify-between mb-3">
-              <StepLabel n={1} title="Pick your raw footage" />
+              <StepLabel n={1} title="Choose a clip" />
               <Button
                 size="sm"
                 variant="secondary"
@@ -685,7 +685,7 @@ export default function RawReel() {
                 onClick={() => fileInputRef.current?.click()}
                 disabled={uploadingPct !== null}
               >
-                {uploadingPct !== null ? `Uploading ${uploadingPct}%...` : '+ Ingest clip'}
+                {uploadingPct !== null ? `Uploading ${uploadingPct}%...` : 'Upload clip'}
               </Button>
             </div>
 
@@ -697,7 +697,7 @@ export default function RawReel() {
                 <Icon name="cloud_upload" size={32} className="text-primary mx-auto mb-2" />
                 <h4 className="font-semibold text-ink text-sm">No raw clips found</h4>
                 <p className="text-xs text-ink-muted mt-1 max-w-sm mx-auto">
-                  Click here or press "Ingest clip" to upload an MP4 or MOV recorded from your phone or camera.
+                  Click here or press "Upload clip" to add an MP4 or MOV recorded from your phone or camera.
                 </p>
               </div>
             ) : (
@@ -1230,7 +1230,7 @@ export default function RawReel() {
             {busy && !rendering && (
               <div className="mt-5 p-4 rounded-card bg-surface-2 border border-line space-y-3">
                 <div className="flex items-center justify-between text-xs font-semibold text-ink">
-                  <span>{editProgress?.message || 'Preparing the bench…'}</span>
+                  <span>{editProgress?.message || 'Preparing the editor…'}</span>
                   <span className="tabular-nums font-mono">
                     {Math.round((editProgress?.fraction ?? 0.02) * 100)}%
                   </span>
@@ -1279,7 +1279,7 @@ export default function RawReel() {
             <div className="w-full flex items-center justify-between mb-3">
               <div className="flex items-center gap-2">
                 <Icon name="smart_display" size={18} className="text-primary" />
-                <h2 className="font-semibold text-ink text-sm">Synchronized Reel Preview</h2>
+                <h2 className="font-semibold text-ink text-sm">Preview</h2>
               </div>
               {result?.project && (
                 <StatusPill tone="tertiary">{selectedVariant?.shortLabel || preset.name}</StatusPill>

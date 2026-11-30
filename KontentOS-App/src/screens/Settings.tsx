@@ -167,10 +167,10 @@ export default function Settings() {
   return (
     <PageShell className="animate-fade-in">
       <PageHeader
-        eyebrow="Room"
+        eyebrow="Settings"
         icon="settings"
-        title="Account & the room"
-        description="Creator profile, your YouTube handle, generation temperature and this session."
+        title="Settings"
+        description="Your profile, AI engine, appearance, API keys and exports."
         className="mb-6"
       />
 
@@ -525,7 +525,7 @@ export default function Settings() {
                   />
                   <ToggleRow
                     label="Transcribe on intake"
-                    desc="Run speech-to-text as soon as raw video lands on the bench. Not wired yet."
+                    desc="Run speech-to-text as soon as a video is uploaded. Not wired yet."
                     checked={transcribeOnIngest}
                     onChange={setTranscribeOnIngest}
                   />

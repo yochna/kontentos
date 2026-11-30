@@ -232,7 +232,7 @@ function DaysBoard({
   return (
     <div className="kt-stagger--fade flex-1 px-4 py-4">
       <p className="text-[13px] leading-snug text-ink-muted">
-        <span className="font-semibold text-ink">{name.split(' ')[0]}</span>, no cut is lit on the bench. Pick one from
+        <span className="font-semibold text-ink">{name.split(' ')[0]}</span>, no clip is selected. Pick one from
         the rail, or intake fresh footage to start.
       </p>
 

@@ -120,12 +120,12 @@ export function Dock({
         <button
           type="button"
           onClick={onOpenDeck}
-          className="kt-focus kt-command-trigger flex items-center gap-2 border border-line bg-surface-2/60 px-3 py-1.5 text-ink-muted transition-colors hover:text-ink"
-          aria-label="Open the command deck"
+          className="kt-focus kt-command-trigger flex h-8 min-w-[220px] items-center gap-2 rounded-[9px] border border-line bg-surface-2 px-3 text-[13px] text-ink-dim transition-colors hover:border-line-strong hover:text-ink"
+          aria-label="Search and jump"
         >
-          <Icon name="search" size={14} />
-          <span className="kt-eyebrow hidden sm:inline">command</span>
-          <kbd className="rounded-[3px] border border-line-strong px-1 font-mono text-[11px] text-ink-muted">⌘K</kbd>
+          <Icon name="search" size={16} />
+          <span className="hidden flex-1 text-left sm:inline">Search or jump to…</span>
+          <kbd className="rounded-[5px] border border-line-strong bg-surface px-1.5 font-body text-[11px] font-semibold text-ink-muted">⌘K</kbd>
         </button>
 
         <span className="h-4 w-px bg-line" />

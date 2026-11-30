@@ -548,17 +548,17 @@ export default function PublishSchedule() {
   return (
     <PageShell>
       <PageHeader
-        eyebrow="Out · Ship"
+        eyebrow="Publish"
         icon="schedule_send"
-        title="Write the caption, set the date"
-        description="KontentOS packages the caption per platform and holds the queue. Posting is still you — no channel is connected yet."
+        title="Publish your post"
+        description="Pick your platforms, polish the caption for each one and schedule it. KontentOS prepares everything; you post it."
         actions={
           <>
             <Button variant="secondary" icon="download" onClick={handleExportManualBundle}>
               Export Bundle
             </Button>
             <Button icon="send" onClick={() => void handleScheduleDispatch()} disabled={busy || !selectedVideo}>
-              {busy ? 'Scheduling…' : 'Schedule Dispatch'}
+              {busy ? 'Scheduling…' : 'Schedule post'}
             </Button>
           </>
         }
@@ -572,7 +572,7 @@ export default function PublishSchedule() {
             <Icon name="edit_note" size={17} className="text-tertiary" />
             Editing <strong className="font-semibold">{editingPost.video_title ||'this post'}</strong>
             <span className="text-ink-dim">
-              ({editingPost.platform}) — “Schedule Dispatch” updates this row instead of creating a new one.
+              ({editingPost.platform}) — “Schedule post” updates this row instead of creating a new one.
             </span>
           </span>
           <button
@@ -592,7 +592,7 @@ export default function PublishSchedule() {
           <Card className="p-5">
             <div className="flex items-center justify-between mb-3">
               <h2 className="font-semibold text-ink text-[15px] flex items-center gap-2">
-                <Icon name="movie" size={18} className="text-primary" /> Source Composition
+                <Icon name="movie" size={18} className="text-primary" /> Video
               </h2>
               {selectedVideo && (
                 <span className="text-xs text-ink-dim font-mono">

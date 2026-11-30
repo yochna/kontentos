@@ -160,7 +160,7 @@ export default function ContentLibrary() {
   return (
     <PageShell>
       <PageHeader
-        eyebrow="Out · Vault"
+        eyebrow="Library"
         icon="grid_view"
         title="Everything you have made"
         description={
@@ -868,7 +868,7 @@ function VideoDetailModal({
           </Button>
           <div className="flex items-center gap-2">
             <Button variant="secondary" icon="content_cut" onClick={onOpenSmartEditor}>
-              Cut on the bench
+              Selected clip
             </Button>
             <Button icon="play_circle" onClick={onOpenRawStudio}>
               Open in Upload

@@ -23,7 +23,7 @@ function BenchGate({ theme, onToggleTheme }: { theme: Theme; onToggleTheme: () =
     return (
       <div className="flex min-h-screen items-center justify-center gap-2 bg-app font-body text-[13px] text-ink-dim">
         <Icon name="hourglass_top" size={16} className="animate-pulse text-primary" />
-        Reading your desk…
+        Loading your workspace…
       </div>
     );
   }
@@ -59,7 +59,7 @@ export default function App() {
     return (
       <div className="flex min-h-screen items-center justify-center gap-2 bg-app font-body text-[13px] text-ink-dim">
         <Icon name="hourglass_top" size={16} className="animate-pulse text-primary" />
-        Opening the room…
+        Loading…
       </div>
     );
   }

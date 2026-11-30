@@ -363,10 +363,10 @@ export default function Analytics() {
   return (
     <PageShell className="animate-fade-in">
       <PageHeader
-        eyebrow="Read · Pulse"
+        eyebrow="Analytics"
         icon="equalizer"
-        title="What your own workspace recorded"
-        description="Everything on this page is counted from your own workspace — uploads, captions, schedules and publish records. No platform metrics are connected yet."
+        title="Your content at a glance"
+        description="Uploads, runtime, scheduled and published posts from your workspace. Platform metrics appear once channels are connected."
         actions={
           <>
             <ToggleGroup

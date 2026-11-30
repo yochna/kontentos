@@ -237,7 +237,7 @@ export function Bench({
       const res = await store.deleteVideo(video.id);
       if (res.ok) {
         if (selectedId === video.id) selectCut(null);
-        notify.ok(`“${video.title}” is off the bench.`);
+        notify.ok(`“${video.title}” was deleted.`);
       } else {
         flag(res.message ?? 'The cut would not delete.');
       }

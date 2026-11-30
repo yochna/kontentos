@@ -95,10 +95,10 @@ export default function BrandKit() {
   return (
     <PageShell className="animate-fade-in">
       <PageHeader
-        eyebrow="Kit"
+        eyebrow="Brand kit"
         icon="palette"
-        title="Fonts, colours & voice"
-        description="Your palette, fonts and voice, saved to your account. The voice writes into every caption the Ship station generates; palette and fonts still drive only their own pickers."
+        title="Your brand"
+        description="Your colours, fonts and voice. Magic Click and the caption writer use them for every post."
         className="mb-6"
       />
 
@@ -199,7 +199,7 @@ export default function BrandKit() {
         <Card className="p-5 border-line">
           <div className="flex items-center justify-between mb-4">
             <div>
-              <h2 className="font-display text-[20px] font-bold text-ink">Signature Hook Formulas</h2>
+              <h2 className="font-display text-[20px] font-bold text-ink">Hook formulas</h2>
               <span className="text-[12px] text-ink-dim">Pre-engineered hook patterns for the Idea Engine</span>
             </div>
             <button
@@ -256,7 +256,7 @@ export default function BrandKit() {
         <Card className="p-5 border-line">
           <div className="flex items-center justify-between mb-4">
             <div>
-              <h2 className="font-display text-[20px] font-bold text-ink">Color Palette Matrix</h2>
+              <h2 className="font-display text-[20px] font-bold text-ink">Brand colours</h2>
               <span className="text-[12px] text-ink-dim">Linked directly to caption &amp; motion graphics presets</span>
             </div>
           </div>

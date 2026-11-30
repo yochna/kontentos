@@ -363,9 +363,8 @@ export function StatusPill({
 
 export function Eyebrow({ children, icon }: { children: ReactNode; icon?: string }) {
   return (
-    <div className="kt-eyebrow flex items-center gap-2">
-      <span aria-hidden className="kt-eyebrow-dot" />
-      {icon && <Icon name={icon} size={14} />}
+    <div className="kt-eyebrow flex items-center gap-1.5">
+      {icon && <Icon name={icon} size={15} />}
       {children}
     </div>
   );
@@ -436,29 +435,24 @@ export function PageHeader({
   className?: string;
 }) {
   return (
-    <div
-      className={`kt-page-head relative overflow-hidden rounded-card border border-line/80 px-5 py-5 sm:px-7 sm:py-6 ${className}`}
-    >
-      <span aria-hidden className="kt-page-head__wash" />
-      {icon && (
-        <span aria-hidden className="kt-page-head__mark">
-          <Icon name={icon} size={150} />
-        </span>
-      )}
-      <div className="relative flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
-        <div className="min-w-0 max-w-2xl">
+    <header className={`kt-page-head relative pb-6 pt-2 sm:pt-4 ${className}`}>
+      <div className="relative flex flex-col gap-5 sm:flex-row sm:items-end sm:justify-between">
+        <div className="min-w-0 max-w-3xl">
           <div className="kt-hero-in" style={heroDelay(0)}>
-            <Eyebrow icon={icon}>{eyebrow}</Eyebrow>
+            <span className="kt-page-chip">
+              {icon && <Icon name={icon} size={15} />}
+              {eyebrow}
+            </span>
           </div>
           <h1
-            className="kt-hero-title mt-2 break-words font-display text-[22px] font-semibold leading-[1.12] tracking-[-0.035em] text-balance text-ink sm:text-[30px] kt-hero-in"
+            className="kt-hero-title mt-3 break-words font-display text-[28px] font-bold leading-[1.08] tracking-[-0.035em] text-balance text-ink sm:text-[38px] kt-hero-in"
             style={heroDelay(60)}
           >
             {title}
           </h1>
           {description && (
             <p
-              className="mt-3 max-w-2xl text-[13px] leading-relaxed text-ink-muted kt-hero-in"
+              className="mt-3 max-w-2xl text-[15px] leading-relaxed text-ink-muted kt-hero-in"
               style={heroDelay(120)}
             >
               {description}
@@ -466,12 +460,12 @@ export function PageHeader({
           )}
         </div>
         {actions && (
-          <div className="flex flex-wrap items-center gap-2 shrink-0 sm:justify-end kt-hero-in" style={heroDelay(160)}>
+          <div className="flex shrink-0 flex-wrap items-center gap-2 sm:justify-end kt-hero-in" style={heroDelay(160)}>
             {actions}
           </div>
         )}
       </div>
-    </div>
+    </header>
   );
 }
 
