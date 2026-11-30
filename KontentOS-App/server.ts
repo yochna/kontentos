@@ -1056,6 +1056,13 @@ Output valid JSON:
     });
   });
 
+  // A sign-in form that the browser submits by itself (the page's script had not loaded, e.g. during a
+  // deploy) POSTs to the page URL. Answering "Cannot POST /" strands the tab — every reload re-sends
+  // the form — so page URLs answer a POST with a plain redirect back to the app instead.
+  app.post(/^\/(?!api\/|uploads\/|broll\/).*/, (req, res) => {
+    res.redirect(303, req.path.startsWith('/studio') ? '/studio/' : '/');
+  });
+
   if (process.env.NODE_ENV === 'production') {
     // Production: serve the prebuilt bundle from dist/ (created by `npm run build`).
     // Vite is NOT loaded here. FFmpeg.wasm needs the same cross-origin isolation
