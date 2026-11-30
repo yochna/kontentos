@@ -9,6 +9,7 @@ import * as store from '../pressStore.js';
 import { hasCutEngine } from '../mediaCut.js';
 import { newMagicRenderId, renderMagicTimeline, sanitizeMagicProject } from '../magicRender.js';
 import { composeReel } from '../reelComposer.js';
+import { cleanTweaks, describeTweaks, understandInstruction } from '../reelTweaks.js';
 import { directPressEdit } from '../pressDirector.js';
 import { pressDirectorWords, type PressDirectorObservation } from '../../src/lib/pressDirector.js';
 import { buildRepurposeJob, findMoments, scoreMoment, type Moment, type TranscriptSegment } from '../repurposeEngine.js';
@@ -679,6 +680,8 @@ function fallbackHook(cues: { text: string }[]): string {
 interface ComposeOptions {
   music: boolean;
   accent?: string;
+  /** Re-render a press that already has a reel (an AI edit). */
+  remix?: boolean;
 }
 
 /**
@@ -688,7 +691,7 @@ interface ComposeOptions {
 async function startComposedRender(userId: string, jobId: string, options: ComposeOptions): Promise<{ error?: string; status?: number; job?: PressJob }> {
   const job = await store.getJob(userId, jobId);
   if (!job) return { error: 'Press not found.', status: 404 };
-  if (job.bundle?.clipVideoId) return { error: 'This press already has its reel.', status: 409 };
+  if (job.bundle?.clipVideoId && !options.remix) return { error: 'This press already has its reel.', status: 409 };
   if (magicRenders.has(job.id) || mutatingMagicRenders.has(job.id) || reconcilingRenders.has(job.id)) {
     return { error: 'The server is already rendering this press.', status: 409 };
   }
@@ -704,6 +707,10 @@ async function startComposedRender(userId: string, jobId: string, options: Compo
   }
   const srcPath = await mediaStore.ensureLocalCopy(source.file_url);
   if (!srcPath) return { error: 'The source file is not on this server, so the reel cannot be rendered here.', status: 410 };
+  // A creator who turned music off at the start keeps it off through later AI edits.
+  if (!options.remix && !options.music && job.plan.tweaks?.music === undefined) {
+    await store.patchJob(userId, job.id, { remix: { tweaks: { ...(job.plan.tweaks ?? {}), music: false }, edits: job.plan.edits ?? [] } });
+  }
 
   const videoId = newMagicRenderId();
   const fileUrl = `/uploads/${videoId}.mp4`;
@@ -723,7 +730,7 @@ async function startComposedRender(userId: string, jobId: string, options: Compo
       status: 'processing',
     });
     const running = await store.patchJob(userId, job.id, {
-      steps: [{ id: 'reel', state: 'running', detail: 'Finding the pauses and planning the cuts…' }],
+      steps: [{ id: 'reel', state: 'running', detail: options.remix ? 'Applying your edits…' : 'Finding the pauses and planning the cuts…' }],
       renderVideoId: videoId,
     });
     if (!running) throw new Error('Press not found.');
@@ -775,6 +782,7 @@ async function runComposedRender(input: {
       accent,
       hook: sourceIsPressOutput ? '' : hook,
       music: input.options.music,
+      tweaks: (job.plan.tweaks ?? {}) as import('../reelTweaks.js').ReelTweaks,
       onProgress: (fraction) => {
         const live = magicRenders.get(job.id);
         if (live) live.fraction = fraction;
@@ -816,6 +824,49 @@ async function runComposedRender(input: {
     magicRenders.delete(job.id);
   }
 }
+
+const remixLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  limit: 20,
+  standardHeaders: 'draft-7',
+  legacyHeaders: false,
+  message: { error: 'That is a lot of edits in a row. Give the renderer a few minutes.' },
+});
+
+// AI edit: understand what the creator wants changed and re-render the reel with it.
+router.post('/:id/remix', remixLimiter, async (req, res) => {
+  try {
+    const job = await store.getJob(req.userId, req.params.id);
+    if (!job) return res.status(404).json({ error: 'Press not found.' });
+    const instruction = text(req.body?.instruction, 600);
+    const direct = cleanTweaks(req.body?.tweaks);
+    let tweaks = direct;
+    let engine: 'gemini' | 'local' | 'direct' = 'direct';
+    if (instruction) {
+      const understood = await understandInstruction(instruction);
+      tweaks = { ...understood.tweaks, ...direct };
+      engine = understood.engine;
+    }
+    const changes = describeTweaks(tweaks);
+    if (!changes.length) {
+      return res.status(422).json({
+        error: 'Not sure what to change. Try something like “bigger captions at the top”, “more zooms”, “faster”, “no music” or “black and white”.',
+      });
+    }
+    const merged = { ...(job.plan.tweaks ?? {}), ...tweaks };
+    const edits = [...(job.plan.edits ?? []), { instruction: instruction || changes.join(', '), changes, at: new Date().toISOString() }].slice(-20);
+    const saved = await store.patchJob(req.userId, job.id, { remix: { tweaks: merged, edits } });
+    if (!saved) return res.status(404).json({ error: 'Press not found.' });
+    const started = await startComposedRender(req.userId, job.id, {
+      music: req.body?.music !== false,
+      remix: true,
+    });
+    if (started.error) return res.status(started.status || 500).json({ error: started.error });
+    res.status(202).json({ success: true, data: started.job, changes, engine });
+  } catch (err: any) {
+    res.status(500).json({ error: safeMessage(err, 'The edit could not be applied.') });
+  }
+});
 
 // Magic Click: (re)start the server-composed reel for a press.
 router.post('/:id/compose', renderPressLimiter, async (req, res) => {

@@ -83,25 +83,38 @@ export interface ReelFinish {
   musicGain: number;
   grade: string;
   progressBar: boolean;
+  /** Optional overrides set by AI edits. */
+  captionScale?: number;
+  captionPosition?: 'top' | 'middle' | 'bottom';
+  uppercase?: boolean;
+  captionsOff?: boolean;
+  /** Camera-shake accent on emphasised words. */
+  shake?: boolean;
+  /** Pop sound on emphasised words. */
+  emphasisSfx?: boolean;
 }
 
-const GRADES = {
+export const GRADES = {
   bold: 'eq=contrast=1.08:saturation=1.2:gamma=0.98,unsharp=5:5:0.55',
   viral: 'eq=contrast=1.1:saturation=1.3:gamma=0.97,unsharp=5:5:0.6',
   clean: 'eq=contrast=1.04:saturation=1.08:brightness=0.015,unsharp=5:5:0.45',
   cinematic: 'eq=contrast=1.07:saturation=0.92:gamma=0.98,colorbalance=rs=-0.04:bs=0.05:rh=0.05:bh=-0.04,vignette=angle=PI/5',
   documentary: 'eq=contrast=1.03:saturation=1.0,vignette=angle=PI/6',
   warm: 'eq=contrast=1.06:saturation=1.12,colorbalance=rs=0.04:gs=0.01:bs=-0.04:rm=0.03:bm=-0.03,unsharp=5:5:0.45',
+  bw: 'hue=s=0,eq=contrast=1.15:gamma=0.97,unsharp=5:5:0.5',
+  none: 'null',
 } as const;
 
 export const REEL_FINISHES: Record<string, ReelFinish> = {
   hook: {
     id: 'hook', captions: 'bold', maxWords: 3, zoom: [1, 1.16, 1.3], maxShot: 2.6, minSilence: 0.26,
     flashCuts: false, hook: 'box', music: 'viral_pulse.mp3', musicGain: 0.14, grade: GRADES.bold, progressBar: true,
+    shake: true, emphasisSfx: true,
   },
   montage: {
     id: 'montage', captions: 'box', maxWords: 3, zoom: [1, 1.2, 1.34], maxShot: 2, minSilence: 0.22,
     flashCuts: true, hook: 'box', music: 'upbeat_creator.mp3', musicGain: 0.18, grade: GRADES.viral, progressBar: true,
+    shake: true, emphasisSfx: true,
   },
   explainer: {
     id: 'explainer', captions: 'clean', maxWords: 4, zoom: [1, 1.12], maxShot: 4, minSilence: 0.34,
@@ -118,6 +131,7 @@ export const REEL_FINISHES: Record<string, ReelFinish> = {
   product: {
     id: 'product', captions: 'box', maxWords: 3, zoom: [1, 1.15, 1.28], maxShot: 3, minSilence: 0.3,
     flashCuts: true, hook: 'box', music: 'upbeat_creator.mp3', musicGain: 0.14, grade: GRADES.warm, progressBar: true,
+    emphasisSfx: true,
   },
 };
 
@@ -514,9 +528,39 @@ export function hookLines(hook: string, finish: ReelFinish, fonts: ReelFonts): {
   return { lines: lines.slice(0, 3), size };
 }
 
+/** One emphasised word in roughly every other caption group: numbers first, then long content words. */
+export function pickEmphasis(groups: ReelWord[][]): Map<number, number> {
+  const picks = new Map<number, number>();
+  let budget = 0;
+  groups.forEach((group, groupIndex) => {
+    const candidates = group.map((word, index) => (isEmphasisWord(word.word) ? index : -1)).filter((i) => i >= 0);
+    budget += 0.45;
+    if (candidates.length && budget >= 1) {
+      picks.set(groupIndex, candidates.sort((a, b) => group[b].word.length - group[a].word.length)[0]);
+      budget -= 1;
+    }
+  });
+  return picks;
+}
+
+/** Output-time moments of the emphasised words, for shake and pop accents. */
+export function emphasisTimes(words: ReelWord[], finish: ReelFinish): number[] {
+  if (finish.captionsOff) return [];
+  const groups = groupWords(words, finish.maxWords);
+  const picks = pickEmphasis(groups);
+  return [...picks.entries()].map(([g, w]) => groups[g][w].start).sort((a, b) => a - b);
+}
+
 export function buildCaptionsAss(input: CaptionsAssInput): string {
   const { finish, fonts, duration } = input;
-  const spec = captionSpec(finish.captions, hex6(input.accent, '#FFD43B'));
+  const base = captionSpec(finish.captions, hex6(input.accent, '#FFD43B'));
+  const spec: CaptionSpec = {
+    ...base,
+    size: Math.round(base.size * clamp(finish.captionScale ?? 1, 0.7, 1.4)),
+    centerY: finish.captionPosition === 'top' ? 0.35 : finish.captionPosition === 'middle' ? 0.5 : finish.captionPosition === 'bottom' ? 0.72 : base.centerY,
+    uppercase: finish.uppercase ?? base.uppercase,
+    lowercase: finish.uppercase === undefined ? base.lowercase : false,
+  };
   const face = spec.font === 'heavy' ? fonts.heavy : fonts.sans;
   const events: string[] = [];
   const push = (layer: number, start: number, end: number, style: string, tags: string, text: string) => {
@@ -548,22 +592,15 @@ export function buildCaptionsAss(input: CaptionsAssInput): string {
     });
   }
 
-  const groups = groupWords(input.words, finish.maxWords);
-  let emphasisBudget = 0;
+  const groups = finish.captionsOff ? [] : groupWords(input.words, finish.maxWords);
+  const emphasis = pickEmphasis(groups);
   groups.forEach((group, groupIndex) => {
     const next = groups[groupIndex + 1];
     const start = group[0].start;
     const lastEnd = group[group.length - 1].end;
     const end = Math.min(next ? next[0].start : duration, Math.max(lastEnd + 0.22, start + 0.45), duration);
     if (end - start < 0.05) return;
-    // Captions stay off the hook title while it is up.
-    const emphasisCandidates = group.map((word, index) => (isEmphasisWord(word.word) ? index : -1)).filter((i) => i >= 0);
-    emphasisBudget += 0.45;
-    let emphasisIndex = -1;
-    if (emphasisCandidates.length && emphasisBudget >= 1) {
-      emphasisIndex = emphasisCandidates.sort((a, b) => group[b].word.length - group[a].word.length)[0];
-      emphasisBudget -= 1;
-    }
+    const emphasisIndex = emphasis.get(groupIndex) ?? -1;
     const placed = layoutGroup(group, spec, fonts, emphasisIndex);
     const entrance = spec.pop > 1
       ? '\\fscx82\\fscy82\\t(0,110,\\fscx100\\fscy100)'
@@ -580,7 +617,9 @@ export function buildCaptionsAss(input: CaptionsAssInput): string {
       const hasActive = spec.active !== null && wordEnd > wordStart;
       // Before the word is spoken.
       const firstEnd = hasActive ? wordStart : end;
-      push(1, start, firstEnd, 'Cap', `${pos}${fontTag}\\1c${assColour(restColour)}${entrance}`, assEscape(item.text));
+      // Each group rises into place as it appears.
+      const rise = `\\an5\\move(${item.x},${item.y + Math.round(spec.size * 0.28)},${item.x},${item.y},0,150)`;
+      push(1, start, firstEnd, 'Cap', `${rise}${fontTag}\\1c${assColour(restColour)}${entrance}`, assEscape(item.text));
       if (!hasActive) return;
       // While it is spoken.
       const popTags = spec.pop > 1
@@ -644,6 +683,11 @@ export interface GraphInput {
   whooshes: number[];
   /** Output-time flash cuts. */
   flashes: number[];
+  /** Output-time camera-shake hits (emphasised words). */
+  shakes?: number[];
+  /** Output-time pop sounds and the input that carries the pop. */
+  pops?: number[];
+  popInput?: number | null;
   captionsFile: string | null;
   /** Output size; defaults to 1080x1920. */
   size?: ReelSize;
@@ -720,7 +764,17 @@ export function buildFilterGraph(input: GraphInput): ReelGraph {
     zoomStage('base', W, H, 'framed');
   }
 
-  const finishing: string[] = [finish.grade];
+  const finishing: string[] = [];
+  if (input.shakes?.length) {
+    const on = input.shakes.map((t) => `between(t,${t3(t)},${t3(t + 0.22)})`).join('+');
+    const m = Math.max(8, Math.round(W / 60));
+    finishing.push(
+      `crop=${W - 2 * m}:${H - 2 * m}:x='${m}+${m - 2}*sin(t*95)*(${on})':y='${m}+${m - 3}*cos(t*71)*(${on})'`,
+      `scale=${W}:${H}`,
+      'setsar=1'
+    );
+  }
+  finishing.push(finish.grade);
   if (input.flashes.length) {
     finishing.push(`drawbox=x=0:y=0:w=iw:h=ih:color=white@0.55:t=fill:enable='${input.flashes.map((t) => `between(t,${t3(t)},${t3(t + 2 * FRAME)})`).join('+')}'`);
   }
@@ -755,6 +809,15 @@ export function buildFilterGraph(input: GraphInput): ReelGraph {
       parts.push(`[musraw]anull[mus]`);
     }
     mixInputs.push('[mus]');
+  }
+  if (input.popInput != null && input.pops?.length) {
+    const pops = input.pops;
+    parts.push(`[${input.popInput}:a]${fmt},volume=0.22,asplit=${pops.length}${pops.map((_, i) => `[p${i}]`).join('')}`);
+    pops.forEach((time, i) => {
+      const delay = Math.max(0, Math.round(time * 1000));
+      parts.push(`[p${i}]adelay=${delay}|${delay}[pd${i}]`);
+      mixInputs.push(`[pd${i}]`);
+    });
   }
   if (input.sfxInput !== null && input.whooshes.length) {
     parts.push(`[${input.sfxInput}:a]${fmt},volume=0.32,asplit=${input.whooshes.length}${input.whooshes.map((_, i) => `[w${i}]`).join('')}`);
@@ -899,6 +962,8 @@ export interface ComposeReelInput {
   accent?: string;
   hook?: string;
   music?: boolean;
+  /** AI edits layered on the style. */
+  tweaks?: import('./reelTweaks.js').ReelTweaks;
   onProgress?: (fraction: number) => void;
 }
 
@@ -915,8 +980,12 @@ export interface ComposeReelResult {
 }
 
 export async function composeReel(input: ComposeReelInput): Promise<ComposeReelResult> {
-  const finish = reelFinish(input.styleId);
-  const accent = hex6(input.accent || '', finish.captions === 'clean' ? '#FFD43B' : REEL_ACCENT);
+  const { applyTweaks } = await import('./reelTweaks.js');
+  const tweaks = input.tweaks ?? {};
+  const finish = applyTweaks(reelFinish(input.styleId), tweaks);
+  const accent = hex6(tweaks.accent || input.accent || '', finish.captions === 'clean' ? '#FFD43B' : REEL_ACCENT);
+  const hook = tweaks.hook !== undefined ? tweaks.hook : input.hook;
+  const wantMusic = tweaks.music !== undefined ? tweaks.music : input.music !== false;
   const spanDuration = round3(input.span.end - input.span.start);
   const source = await probeSource(input.sourcePath);
   const silences = source.hasAudio && finish.minSilence > 0
@@ -928,7 +997,10 @@ export async function composeReel(input: ComposeReelInput): Promise<ComposeReelR
   const shots = planShots(keep, words, finish);
   const cuts = shots.slice(1).map((shot) => shot.start);
   const flashes = finish.flashCuts ? cuts.filter((_, i) => i % 3 === 1) : [];
-  const whooshes = [...(finish.hook === 'box' && input.hook ? [0.12] : []), ...flashes];
+  const whooshes = [...(finish.hook === 'box' && hook ? [0.12] : []), ...flashes];
+  const accents = emphasisTimes(words, finish).filter((t) => t > 0.4 && t < duration - 0.3).slice(0, 10);
+  const shakes = finish.shake ? accents : [];
+  const pops = finish.emphasisSfx ? accents : [];
   const fonts = await loadFonts();
   const outputCues = cuesForOutput(input.cues, keep);
 
@@ -940,7 +1012,7 @@ export async function composeReel(input: ComposeReelInput): Promise<ComposeReelR
     for (const file of Object.values(FONT_FILES)) {
       await fs.promises.copyFile(path.join(FONT_DIR, file), path.join(tempDir, 'fonts', file)).catch(() => undefined);
     }
-    const ass = buildCaptionsAss({ words, duration, finish, accent, fonts, hook: input.hook });
+    const ass = buildCaptionsAss({ words, duration, finish, accent, fonts, hook });
     await fs.promises.writeFile(path.join(tempDir, 'captions.ass'), ass, 'utf8');
 
     const span = ['-ss', t3(input.span.start), '-t', t3(spanDuration)];
@@ -948,7 +1020,7 @@ export async function composeReel(input: ComposeReelInput): Promise<ComposeReelR
     let nextInput = 1;
     let musicInput: number | null = null;
     const musicPath = path.join(MUSIC_DIR, finish.music);
-    if (input.music !== false && fs.existsSync(musicPath)) {
+    if (wantMusic && fs.existsSync(musicPath)) {
       audioArgs.push('-stream_loop', '-1', '-i', musicPath);
       musicInput = nextInput++;
     }
@@ -958,8 +1030,15 @@ export async function composeReel(input: ComposeReelInput): Promise<ComposeReelR
       audioArgs.push('-i', 'whoosh.wav');
       sfxInput = nextInput++;
     }
+    let popInput: number | null = null;
+    if (pops.length) {
+      await fs.promises.writeFile(path.join(tempDir, 'pop.wav'), generateSyntheticSfxWav('pop'));
+      audioArgs.push('-i', 'pop.wav');
+      popInput = nextInput++;
+    }
     const graph = buildFilterGraph({
       keep, shots, finish, accent, duration, source, musicInput, sfxInput, whooshes, flashes,
+      shakes, pops, popInput,
       captionsFile: 'captions.ass', size,
     });
     await fs.promises.writeFile(path.join(tempDir, 'audio.txt'), graph.audioGraph, 'utf8');

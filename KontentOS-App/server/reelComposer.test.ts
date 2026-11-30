@@ -165,3 +165,29 @@ describe('reel size', () => {
     expect(audioGraph).not.toContain('[0:v]');
   });
 });
+
+describe('AI edits', () => {
+  it('reads common requests without a model', async () => {
+    const { parseInstruction, describeTweaks } = await import('./reelTweaks');
+    const t = parseInstruction('make the captions bigger and at the top, more zooms, faster, no music, black and white');
+    expect(t).toMatchObject({ captionScale: 1.22, captionPosition: 'top', zoom: 'strong', pace: 'fast', music: false, grade: 'bw' });
+    expect(describeTweaks(t).length).toBeGreaterThanOrEqual(6);
+    expect(parseInstruction('change the hook to "Stop editing for hours"').hook).toBe('Stop editing for hours');
+    expect(parseInstruction('green highlight').accent).toBe('#3BE58A');
+    expect(parseInstruction('green highlight').captions).toBeUndefined();
+  });
+
+  it('drops anything a model invents', async () => {
+    const { cleanTweaks } = await import('./reelTweaks');
+    expect(cleanTweaks({ zoom: 'extreme', captionScale: 9, accent: 'red', music: 'yes', grade: 'bw' })).toEqual({ captionScale: 1.4, grade: 'bw' });
+  });
+
+  it('applies tweaks on top of a style', async () => {
+    const { applyTweaks } = await import('./reelTweaks');
+    const f = applyTweaks(REEL_FINISHES.hook, { zoom: 'none', captions: 'off', hook: '', shake: false });
+    expect(f.zoom).toEqual([1]);
+    expect(f.captionsOff).toBe(true);
+    expect(f.hook).toBe('none');
+    expect(f.shake).toBe(false);
+  });
+});

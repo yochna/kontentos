@@ -9,6 +9,8 @@ export interface PressProgress {
   bundle?: Partial<PressBundle>;
   renderVideoId?: string;
   director?: NonNullable<PressPlan['director']>;
+  /** Replaces the plan's AI-edit tweaks and edit log. */
+  remix?: Pick<PressPlan, 'tweaks' | 'edits'>;
 }
 
 const bundleDefaults = {
@@ -286,8 +288,14 @@ export async function patchJob(
             },
           } : {}),
           ...(changes.renderVideoId ? { renderVideoId: changes.renderVideoId } : {}),
-          ...(changes.director ? {
-            plan: { $mergeObjects: ['$plan', { director: { $literal: changes.director } }] },
+          ...(changes.director || changes.remix ? {
+            plan: {
+              $mergeObjects: [
+                '$plan',
+                ...(changes.director ? [{ director: { $literal: changes.director } }] : []),
+                ...(changes.remix ? [{ $literal: changes.remix }] : []),
+              ],
+            },
           } : {}),
         },
       },
@@ -342,6 +350,7 @@ export async function patchJob(
     }
     if (changes.renderVideoId) job.renderVideoId = changes.renderVideoId;
     if (changes.director) job.plan = { ...job.plan, director: changes.director };
+    if (changes.remix) job.plan = { ...job.plan, ...changes.remix };
     const reel = job.steps.find((step) => step.id === 'reel');
     job.status = pressStatus(job.steps);
     job.error = reel?.state === 'failed' ? reel.detail : '';

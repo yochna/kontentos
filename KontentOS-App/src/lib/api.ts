@@ -913,6 +913,18 @@ Respond ONLY with pure JSON matching this exact structure:
     return d.data;
   },
 
+  /** AI edit: tell the engine what to change and it re-renders the reel. */
+  async remixPress(id: string, input: { instruction?: string; tweaks?: Record<string, unknown> }): Promise<{ job: PressJob; changes: string[] }> {
+    const d = await json<{ data: PressJob; changes: string[] }>(
+      await fetch(`/api/press/${encodeURIComponent(id)}/remix`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(input),
+      }),
+    );
+    return { job: d.data, changes: Array.isArray(d.changes) ? d.changes : [] };
+  },
+
   /** Magic Click: (re)start the server-composed reel for a press. */
   async composePress(id: string, input: { music?: boolean; accent?: string } = {}): Promise<PressJob> {
     const d = await json<{ data: PressJob }>(

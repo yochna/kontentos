@@ -1535,3 +1535,34 @@ h4 {
 .kt-viewer__stage { display: grid; place-items: center; padding: 28px 16px; background: #050506; border-bottom: 1px solid var(--line); }
 [data-theme='light'] .kt-viewer__stage { background: #e9eaed; }
 .kt-viewer__transport { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 14px; }
+
+/* ==========================================================================
+   Motion: entrances, hover depth, press feedback. Reduced motion turns it all off.
+   ========================================================================== */
+@keyframes kt-rise { from { opacity: 0; transform: translateY(12px); } to { opacity: 1; transform: none; } }
+@keyframes kt-tick { 0%, 100% { opacity: 1; } 50% { opacity: .55; } }
+.kt-home-top > * { animation: kt-rise .6s cubic-bezier(.2, .8, .2, 1) both; }
+.kt-home-top > :nth-child(2) { animation-delay: .08s; }
+.kt-home-top > :nth-child(3) { animation-delay: .16s; }
+.kt-bin__clip, .kt-wall__tile { animation: kt-rise .55s cubic-bezier(.2, .8, .2, 1) both; }
+.kt-bin__clip:nth-child(2), .kt-wall__tile:nth-child(2) { animation-delay: .05s; }
+.kt-bin__clip:nth-child(3), .kt-wall__tile:nth-child(3) { animation-delay: .1s; }
+.kt-bin__clip:nth-child(4), .kt-wall__tile:nth-child(4) { animation-delay: .15s; }
+.kt-bin__clip:nth-child(5), .kt-wall__tile:nth-child(5) { animation-delay: .2s; }
+.kt-bin__clip:nth-child(n + 6), .kt-wall__tile:nth-child(n + 6) { animation-delay: .25s; }
+.kt-bin__frame, .kt-wall__frame { transition: border-color .15s, transform .25s cubic-bezier(.2, .8, .2, 1), box-shadow .25s; }
+.kt-bin__clip:hover .kt-bin__frame, .kt-wall__tile:hover .kt-wall__frame { transform: translateY(-4px); box-shadow: 0 18px 40px -20px rgba(0, 0, 0, .8); }
+.kt-tl__playhead span { animation: kt-tick 2s ease-in-out infinite; }
+.kt-tl__clip { animation: kt-rise .5s cubic-bezier(.2, .8, .2, 1) both; }
+.kt-kpi, .kt-cal { animation: kt-rise .5s cubic-bezier(.2, .8, .2, 1) both; }
+.kt-page-head { animation: kt-rise .45s cubic-bezier(.2, .8, .2, 1) both; }
+.kt-quick { transition: border-color .15s, transform .2s cubic-bezier(.2, .8, .2, 1); }
+.kt-quick:hover { transform: translateY(-1px); }
+.kt-quick:active, .kt-btn-primary:active, .kt-btn-secondary:active, .mc-btn:active:not(:disabled) { transform: scale(.98); }
+.kt-nav-item[data-active='true']::before { animation: kt-rise .3s cubic-bezier(.2, .8, .2, 1); }
+
+@media (prefers-reduced-motion: reduce) {
+  .kt-home-top > *, .kt-bin__clip, .kt-wall__tile, .kt-tl__playhead span, .kt-tl__clip, .kt-kpi, .kt-cal, .kt-page-head,
+  .kt-nav-item[data-active='true']::before { animation: none; }
+  .kt-bin__clip:hover .kt-bin__frame, .kt-wall__tile:hover .kt-wall__frame, .kt-quick:hover { transform: none; }
+}
