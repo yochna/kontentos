@@ -306,3 +306,5 @@
   .mc-dropbar.has-file .mc-dropbar__go:not(:disabled) { animation: none; }
   .mc-burst { display: none; }
 }
+.mc-file--all { border-color: var(--line-strong); background: var(--surface-3); }
+.mc-file:disabled { opacity: .6; cursor: progress; }

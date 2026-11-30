@@ -9,6 +9,7 @@ import { selectCut } from '@/lib/bench';
 import { readBrandKit } from '@/lib/brandKit';
 import { notify } from '@/components/ui/toast';
 import PressDeck from '@/components/PressDeck';
+import { makeZip, type ZipEntry } from '@/lib/zip';
 import { VIDEO_ACCEPT, uploadFileError } from '@/lib/uploadFile';
 import { PRESS_STYLES, pressTimecode, type PressJob, type PressStyleId } from '@/lib/press';
 import type { Video } from '@/lib/types';
@@ -420,6 +421,7 @@ export default function MagicCreate() {
             </p>
 
             <div
+              data-tour="press-take"
               className={`mc-dropbar ${dragging ? 'is-drag' : ''} ${ready ? 'has-file' : ''}`}
               onDragOver={(e) => { e.preventDefault(); e.stopPropagation(); setDragging(true); }}
               onDragLeave={() => setDragging(false)}
@@ -474,7 +476,7 @@ export default function MagicCreate() {
             </ul>
           </section>
 
-          <section className="mc-looks-section" aria-labelledby="mc-looks-title">
+          <section className="mc-looks-section" aria-labelledby="mc-looks-title" data-tour="press-style">
             <div className="mc-looks-head">
               <div>
                 <h2 id="mc-looks-title">Choose a look</h2>
@@ -493,7 +495,7 @@ export default function MagicCreate() {
             </div>
           </section>
 
-          <div className="mc-float" role="region" aria-label="Generate">
+          <div className="mc-float" role="region" aria-label="Generate" data-tour="press-go">
             <span className="mc-float__item">
               <Icon name={ready ? 'movie' : 'upload'} size={17} />
               <span>{ready ? (file?.name || picked?.title || 'Clip ready') : 'No clip yet'}</span>
@@ -610,6 +612,38 @@ function Result({
   const base = slug(bundle.title || job.sourceTitle);
   const reelDetail = job.steps.find((s) => s.id === 'reel')?.detail;
   const [deck, setDeck] = useState(bundle.deck);
+
+  const [zipping, setZipping] = useState(false);
+  const downloadAll = async () => {
+    if (zipping) return;
+    setZipping(true);
+    try {
+      const enc = new TextEncoder();
+      const files: ZipEntry[] = [];
+      const res = await fetch(bundle.fileUrl);
+      if (res.ok) files.push({ name: `${base}.mp4`, data: new Uint8Array(await res.arrayBuffer()) });
+      if (bundle.srt) files.push({ name: `${base}.srt`, data: enc.encode(bundle.srt) });
+      if (bundle.vtt) files.push({ name: `${base}.vtt`, data: enc.encode(bundle.vtt) });
+      files.push({ name: `${base}-caption.txt`, data: enc.encode(`${bundle.hook ? `${bundle.hook}\n\n` : ''}${caption}\n\n${hashtags}`.trim()) });
+      if (deck?.slides.length) {
+        const slides = deck.slides.map((sl, i) => `${i + 1}. ${sl.headline}\n${sl.supportingText}`).join('\n\n');
+        files.push({ name: `${base}-carousel.txt`, data: enc.encode(slides) });
+      }
+      const url = URL.createObjectURL(makeZip(files));
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `${base}-kontentos.zip`;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 1500);
+      notify.ok(res.ok ? `Saved ${files.length} files.` : 'Saved without the video file — download it separately.');
+    } catch (err) {
+      notify.bad(err instanceof Error ? err.message : 'The zip could not be built.');
+    } finally {
+      setZipping(false);
+    }
+  };
 
   const copy = async (text: string, what: string) => {
     try {
@@ -731,6 +765,11 @@ function Result({
 
           {tab === 'files' && (
             <div className="mc-files">
+              <button type="button" className="mc-file mc-file--all" onClick={downloadAll} disabled={zipping}>
+                <Icon name={zipping ? 'hourglass_top' : 'folder_zip'} size={20} />
+                <div><strong>{zipping ? 'Packing…' : 'Download everything'}</strong><span>Reel, caption files, post copy and carousel text in one .zip</span></div>
+                <Icon name="download" size={18} />
+              </button>
               <a className="mc-file" href={bundle.fileUrl} download={`${base}.mp4`}>
                 <Icon name="movie" size={20} /><div><strong>Reel · MP4</strong><span>Vertical 9:16 · {pressTimecode(bundle.duration)} · {Math.max(1, Math.round(bundle.bytes / 1048576))} MB</span></div><Icon name="download" size={18} />
               </a>

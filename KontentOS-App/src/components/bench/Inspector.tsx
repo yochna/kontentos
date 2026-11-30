@@ -189,7 +189,7 @@ function Dossier({
       <div className="mt-4 space-y-2">
         <button
           type="button"
-          onClick={() => (onBench ? onJump('smart-editor') : onJump('raw-reel', { videoId: video.id }))}
+          onClick={() => (onBench ? onJump('smart-editor') : onJump('create', { videoId: video.id }))}
           className="kt-focus flex w-full items-center justify-center gap-2 rounded-btn bg-primary px-3 py-2.5 text-[13px] font-semibold text-on-primary transition-colors hover:bg-primary-hover"
         >
           <Icon name={onBench ? 'content_cut' : 'auto_fix_high'} size={16} />

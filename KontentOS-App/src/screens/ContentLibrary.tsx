@@ -185,8 +185,8 @@ export default function ContentLibrary() {
     }
   }
 
-  const handleOpenInRawStudio = (video: Video) => {
-    navigate('raw-reel', { videoId: video.id });
+  const handleMakeReel = (video: Video) => {
+    navigate('create', { videoId: video.id });
   };
 
   const handleOpenInSmartEditor = (video: Video) => {
@@ -343,7 +343,7 @@ export default function ContentLibrary() {
               video={v}
               onOpen={() => setInspectVideo(v)}
               onMagic={() => navigate('create', { videoId: v.id })}
-              onEdit={() => handleOpenInRawStudio(v)}
+              onEdit={() => handleOpenInSmartEditor(v)}
               onDelete={() => setPendingDelete(v)}
             />
           ))}
@@ -366,7 +366,7 @@ export default function ContentLibrary() {
           }}
           onOpenRawStudio={() => {
             setInspectVideo(null);
-            handleOpenInRawStudio(inspectVideo);
+            handleMakeReel(inspectVideo);
           }}
           onOpenSmartEditor={() => {
             setInspectVideo(null);
@@ -415,7 +415,9 @@ function VideoDetailModal({
   onOpenSmartEditor: () => void;
   onDelete: () => void;
 }) {
-  const { relinkMedia } = useStore();
+  const { relinkMedia, saveScript } = useStore();
+  const [script, setScript] = useState('');
+  const [savingScript, setSavingScript] = useState(false);
   const [editingTitle, setEditingTitle] = useState(false);
   const [titleVal, setTitleVal] = useState(video.title);
   const [subtitles, setSubtitles] = useState<any>(null);
@@ -728,8 +730,35 @@ function VideoDetailModal({
             ) : (
               <div className="p-4 text-center text-xs text-ink-muted bg-surface rounded-btn border border-line">
                 <Icon name="graphic_eq" size={24} className="mx-auto text-ink-dim mb-1" />
-                Nothing transcribed yet. The CC control on the preview reads the audio and writes the caption
-                file.
+                Nothing transcribed yet. Press Re-transcribe above, or paste what is said in the clip:
+                <textarea
+                  value={script}
+                  onChange={(e) => setScript(e.target.value)}
+                  rows={4}
+                  placeholder="Paste the words spoken in this clip…"
+                  aria-label="Script for this clip"
+                  className="mt-3 w-full rounded-btn border border-line bg-surface-2 p-2.5 text-left text-[13px] text-ink placeholder:text-ink-dim focus:border-line-strong focus:outline-none"
+                />
+                <Button
+                  size="sm"
+                  className="mt-2"
+                  icon="check"
+                  disabled={savingScript || script.trim().length < 10}
+                  onClick={async () => {
+                    setSavingScript(true);
+                    const ok = await saveScript(video.id, script);
+                    setSavingScript(false);
+                    if (!ok) {
+                      notify.bad('The script could not be saved.');
+                      return;
+                    }
+                    setScript('');
+                    setSubtitles(await api.getSubtitles(video.id).catch(() => null));
+                    notify.ok('Script saved. Captions are timed to it.');
+                  }}
+                >
+                  {savingScript ? 'Saving…' : 'Save script'}
+                </Button>
               </div>
             )}
           </div>
@@ -742,10 +771,10 @@ function VideoDetailModal({
           </Button>
           <div className="flex items-center gap-2">
             <Button variant="secondary" icon="content_cut" onClick={onOpenSmartEditor}>
-              Selected clip
+              Edit in video editor
             </Button>
-            <Button icon="play_circle" onClick={onOpenRawStudio}>
-              Open in Upload
+            <Button icon="auto_awesome" onClick={onOpenRawStudio}>
+              Make a reel
             </Button>
           </div>
         </div>

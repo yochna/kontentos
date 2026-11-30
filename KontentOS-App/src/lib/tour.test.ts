@@ -23,12 +23,12 @@ describe('the tour steps', () => {
     }
   });
 
-  it('keep the Press steps together so the tour opens the station once', () => {
+  it('keep the Magic Click steps together so the tour opens the station once', () => {
     const stations = TOUR_STEPS.map((s) => s.station ?? null);
-    const first = stations.indexOf('press');
-    const last = stations.lastIndexOf('press');
+    const first = stations.indexOf('create');
+    const last = stations.lastIndexOf('create');
     expect(first).toBeGreaterThan(-1);
-    expect(stations.slice(first, last + 1).every((s) => s === 'press')).toBe(true);
+    expect(stations.slice(first, last + 1).every((s) => s === 'create')).toBe(true);
   });
 });
 

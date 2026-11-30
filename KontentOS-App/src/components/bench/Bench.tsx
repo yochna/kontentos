@@ -1,7 +1,7 @@
 import { Suspense, lazy, useCallback, useEffect, useRef, useState } from 'react';
 import type { DragEvent as ReactDragEvent } from 'react';
 import { Icon } from '@/lib/icons';
-import { navigate, type ScreenId } from '@/lib/nav';
+import { navigate, resolveScreen, type ScreenId } from '@/lib/nav';
 import { lastStation, rememberStation, selectCut, useSelectedCutId } from '@/lib/bench';
 import { useStore } from '@/lib/store';
 import { api } from '@/lib/api';
@@ -58,7 +58,7 @@ const FULL_CANVAS: ScreenId[] = ['create'];
 const STATION_IDS = Object.keys(STATIONS) as ScreenId[];
 
 /** Engines that open on a specific clip when the rail hands them one. */
-const CLIP_STATIONS: ScreenId[] = ['raw-reel', 'press', 'smart-editor'];
+const CLIP_STATIONS: ScreenId[] = ['create', 'smart-editor'];
 
 const isFileDrag = (e: ReactDragEvent) => Array.from(e.dataTransfer?.types ?? []).includes('Files');
 
@@ -71,7 +71,7 @@ export function Bench({
 }) {
   const store = useStore();
   const selectedId = useSelectedCutId();
-  const [station, setStation] = useState<ScreenId>(() => lastStation(STATION_IDS) ?? 'create');
+  const [station, setStation] = useState<ScreenId>(() => resolveScreen(lastStation(STATION_IDS) ?? 'create'));
   const [deck, setDeck] = useState(false);
   const [jobs, setJobs] = useState<BenchJob[]>([]);
   const [notice, setNotice] = useState<string | null>(null);
@@ -109,7 +109,7 @@ export function Bench({
     const onNavigate = (e: Event) => {
       const detail = (e as CustomEvent).detail;
       const id = typeof detail === 'string' ? detail : detail?.id;
-      if (id && STATIONS[id as ScreenId]) setStation(id as ScreenId);
+      if (id && STATIONS[id as ScreenId]) setStation(resolveScreen(id as ScreenId, typeof detail === 'string' ? undefined : detail?.payload));
     };
     window.addEventListener('kt:navigate', onNavigate);
     return () => window.removeEventListener('kt:navigate', onNavigate);
@@ -161,7 +161,8 @@ export function Bench({
    * creator says which cut is being worked on.
    */
   const goTo = useCallback(
-    (id: ScreenId, payload?: unknown) => {
+    (requested: ScreenId, payload?: unknown) => {
+      const id = resolveScreen(requested, payload);
       setStation(id);
       const forward = payload ?? (CLIP_STATIONS.includes(id) && selectedId ? { videoId: selectedId } : undefined);
       if (forward !== undefined) navigate(id, forward);
@@ -218,7 +219,7 @@ export function Bench({
         );
         if (!video) throw new Error('The upload ended without a clip record.');
         selectCut(video.id);
-        goTo(station === 'create' ? 'create' : 'raw-reel', { videoId: video.id });
+        goTo('create', { videoId: video.id });
       } catch (err) {
         flag(err instanceof Error ? err.message : 'Upload failed — the file never reached the workspace.');
       } finally {
