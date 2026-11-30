@@ -1,6 +1,6 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Icon } from '@/lib/icons';
-import { Button, PageHeader, PageShell } from '@/components/ui';
+import { Button, PageShell } from '@/components/ui';
 import { useDisplayProfile, useStore } from '@/lib/store';
 import { navigate as go } from '@/lib/nav';
 import { formatDuration, selectCut } from '@/lib/bench';
@@ -83,14 +83,30 @@ function WeekTimeline({ posts, onOpen }: { posts: ScheduledPost[]; onOpen: (post
 }
 
 function ClipTile({ video, onOpen }: { video: Video; onOpen: (id: string) => void }) {
+  const ref = useRef<HTMLVideoElement>(null);
+  const play = () => { void ref.current?.play().catch(() => undefined); };
+  const stop = () => {
+    if (!ref.current) return;
+    ref.current.pause();
+    ref.current.currentTime = 0.5;
+  };
   return (
-    <button type="button" onClick={() => onOpen(video.id)} className="kt-bin__clip kt-focus group text-left">
+    <button
+      type="button"
+      onClick={() => onOpen(video.id)}
+      onMouseEnter={play}
+      onMouseLeave={stop}
+      onFocus={play}
+      onBlur={stop}
+      className="kt-bin__clip kt-focus group text-left"
+    >
       <div className="kt-bin__frame">
-        <video src={`${video.file_url}#t=0.5`} muted playsInline preload="metadata" />
+        <video ref={ref} src={`${video.file_url}#t=0.5`} muted loop playsInline preload="metadata" />
         <span className="kt-bin__tc kt-tc">{formatDuration(video.duration)}</span>
+        <span className="kt-bin__cta"><Icon name="auto_awesome" size={15} fill={1} /> Make a reel</span>
       </div>
-      <div className="mt-2 truncate text-[13px] font-medium text-ink group-hover:text-primary">{video.title}</div>
-      <div className="text-[12px] text-ink-dim">{video.aspect_ratio || 'Video'}</div>
+      <div className="mt-2.5 truncate text-[13.5px] font-medium text-ink">{video.title}</div>
+      <div className="text-[12.5px] text-ink-dim">{new Date(video.created_at).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })}</div>
     </button>
   );
 }
@@ -114,64 +130,57 @@ export default function CommandCenter() {
 
   return (
     <PageShell className="space-y-8">
-      <PageHeader
-        eyebrow="Home"
-        icon="space_dashboard"
-        title={`${greeting}, ${firstName}`}
-        description="Drop a clip to make a reel, or pick up something you already started."
-        actions={
-          <>
-            <Button variant="secondary" icon="upload" onClick={() => navigate('raw-reel')}>Upload</Button>
-          </>
-        }
-      />
-
-      {/* Program monitor */}
-      <section className="kt-monitor">
-        <div className="kt-monitor__copy">
-          <h2>Turn your next clip into a finished reel.</h2>
-          <p>
-            Magic Click cuts the pauses, adds zooms, word-by-word captions and music, then writes the carousel and the
-            caption. You review it and publish.
-          </p>
-          <div className="mt-6 flex flex-wrap items-center gap-2.5">
-            <Button icon="video_call" onClick={() => navigate('create')}>Make a reel</Button>
-            {featured && (
-              <Button variant="secondary" icon="movie" onClick={() => openClip(featured.id)}>Use latest clip</Button>
-            )}
-          </div>
-          <dl className="kt-monitor__meta">
-            <div><dt>Clips</dt><dd>{videos.length}</dd></div>
-            <div><dt>Scheduled</dt><dd>{queued}</dd></div>
-            <div><dt>Published</dt><dd>{published}</dd></div>
-          </dl>
+      <section className="kt-home-top">
+        <div>
+          <p className="kt-home-top__hi">{greeting}, {firstName}</p>
+          <h1>What are we making today?</h1>
         </div>
+        <button type="button" className="kt-quick kt-focus" onClick={() => navigate('create')}>
+          <Icon name="upload" size={19} />
+          <span className="kt-quick__text">Drop a video to make a reel</span>
+          <kbd>M</kbd>
+          <span className="kt-quick__go">New reel</span>
+        </button>
+        <dl className="kt-home-stats">
+          <div><dt>Clips</dt><dd>{videos.length}</dd></div>
+          <div><dt>Scheduled</dt><dd>{queued}</dd></div>
+          <div><dt>Published</dt><dd>{published}</dd></div>
+        </dl>
+      </section>
 
-        <div className="kt-monitor__screen">
-          <div className="kt-monitor__bar">
-            <span className="flex items-center gap-1.5"><i className="kt-rec" aria-hidden /> Program</span>
-            <span className="kt-tc">{timecode(featured?.duration)}</span>
+      {/* Reels wall */}
+      <section>
+        <div className="mb-4 flex items-end justify-between gap-4">
+          <div>
+            <h2 className="text-[20px] font-semibold tracking-[-0.025em] text-ink">Your clips</h2>
+            <p className="mt-0.5 text-[13.5px] text-ink-muted">Hover to preview. Click to turn one into a reel.</p>
           </div>
-          <div className="kt-monitor__viewport">
-            {featured ? (
-              <video key={featured.id} src={featured.file_url} muted autoPlay loop playsInline />
-            ) : (
-              <button type="button" className="kt-monitor__drop kt-focus" onClick={() => navigate('create')}>
-                <Icon name="video_call" size={26} />
-                <span>Drop your first clip</span>
-              </button>
-            )}
-            <span className="kt-monitor__safe" aria-hidden />
-          </div>
-          <div className="kt-monitor__title truncate">{featured ? featured.title : 'No clip yet'}</div>
+          <Button variant="ghost" size="sm" icon="grid_view" onClick={() => navigate('content-library')}>Library</Button>
         </div>
+        {ready.length ? (
+          <div className="kt-bin">
+            {ready.slice(0, 10).map((v) => (
+              <ClipTile key={v.id} video={v} onOpen={openClip} />
+            ))}
+          </div>
+        ) : (
+          <button
+            type="button"
+            onClick={() => navigate('create')}
+            className="kt-focus w-full rounded-card border border-dashed border-line-strong p-12 text-center hover:border-ink-dim"
+          >
+            <Icon name="video_call" size={26} className="text-ink-muted" />
+            <div className="mt-2 font-medium text-ink">No clips yet</div>
+            <div className="text-[13.5px] text-ink-muted">Upload a video and Magic Click will edit it.</div>
+          </button>
+        )}
       </section>
 
       {/* This week */}
       <section>
         <div className="mb-3 flex items-end justify-between gap-4">
           <div>
-            <h2 className="text-[17px] font-semibold tracking-[-0.01em] text-ink">This week</h2>
+            <h2 className="text-[20px] font-semibold tracking-[-0.025em] text-ink">This week</h2>
             <p className="mt-0.5 text-[13px] text-ink-muted">Scheduled posts on a timeline. The line is now.</p>
           </div>
           <Button variant="ghost" size="sm" icon="calendar_month" onClick={() => navigate('calendar')}>Calendar</Button>
@@ -182,33 +191,6 @@ export default function CommandCenter() {
         />
       </section>
 
-      {/* Bin */}
-      <section>
-        <div className="mb-3 flex items-end justify-between gap-4">
-          <div>
-            <h2 className="text-[17px] font-semibold tracking-[-0.01em] text-ink">Recent clips</h2>
-            <p className="mt-0.5 text-[13px] text-ink-muted">Open one to turn it into a reel.</p>
-          </div>
-          <Button variant="ghost" size="sm" icon="grid_view" onClick={() => navigate('content-library')}>Library</Button>
-        </div>
-        {ready.length ? (
-          <div className="kt-bin">
-            {ready.slice(0, 6).map((v) => (
-              <ClipTile key={v.id} video={v} onOpen={openClip} />
-            ))}
-          </div>
-        ) : (
-          <button
-            type="button"
-            onClick={() => navigate('create')}
-            className="kt-focus w-full rounded-card border border-dashed border-line-strong p-10 text-center hover:border-primary"
-          >
-            <Icon name="video_call" size={26} className="text-primary" />
-            <div className="mt-2 font-medium text-ink">No clips yet</div>
-            <div className="text-[13px] text-ink-muted">Upload a video and Magic Click will edit it.</div>
-          </button>
-        )}
-      </section>
     </PageShell>
   );
 }

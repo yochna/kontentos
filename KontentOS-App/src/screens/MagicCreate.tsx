@@ -322,195 +322,195 @@ export default function MagicCreate() {
   const working = phase.kind === 'working';
   const ready = Boolean(picked || file);
 
+  const lookCard = LOOKS.find((l) => l.id === look);
+
   return (
     <div className="mc-root">
       {phase.kind === 'done' && job?.bundle ? (
         <Result job={job} onNew={reset} onRestyle={(id) => { setLook(id); reset(); }} />
-      ) : (
+      ) : working || phase.kind === 'failed' || phase.kind === 'script' ? (
         <div className="mc-wrap">
-          <header className="mc-hero">
-            <span className="mc-pill"><Icon name="auto_awesome" size={14} fill={1} /> Magic Click</span>
-            <h1 className="mc-title">
-              One clip in.<br />
-              <span className="mc-accent">A post-ready reel out.</span>
-            </h1>
-            <p className="mc-sub">
-              Upload a clip and pick a look. You get an edited vertical reel with captions, music and jump cuts,
-              plus a carousel and the caption — ready to publish.
-            </p>
-            <ul className="mc-proof" aria-label="What you get">
-              <li><Icon name="movie" size={16} /> 9:16 reel</li>
-              <li><Icon name="view_carousel" size={16} /> Carousel</li>
-              <li><Icon name="notes" size={16} /> Caption &amp; hashtags</li>
-              <li><Icon name="subtitles" size={16} /> SRT files</li>
-            </ul>
-          </header>
-
-          {working || phase.kind === 'failed' || phase.kind === 'script' ? (
-            <section className="mc-panel mc-progress-panel">
-              {phase.kind === 'working' && <ProgressView phase={phase} preview={localPreview || picked?.file_url || ''} look={look} />}
-              {phase.kind === 'script' && (
-                <div className="mc-script">
-                  <div className="mc-script-head">
-                    <Icon name="record_voice_over" size={22} />
-                    <div>
-                      <h3>Tell us what you say in the clip</h3>
-                      <p>{phase.reason} Paste your script and we’ll time the captions to it.</p>
-                    </div>
-                  </div>
-                  <textarea
-                    className="mc-textarea"
-                    rows={6}
-                    value={script}
-                    onChange={(e) => setScript(e.target.value)}
-                    placeholder="Paste the words spoken in this clip…"
-                    autoFocus
-                  />
-                  <div className="mc-row">
-                    <button type="button" className="mc-btn mc-btn-ghost" onClick={reset}>Back</button>
-                    <button type="button" className="mc-btn mc-btn-magic" onClick={useScript} disabled={script.trim().length < 20}>
-                      <Icon name="auto_awesome" size={18} fill={1} /> Continue
-                    </button>
+          <section className="mc-stage-panel">
+            {phase.kind === 'working' && <ProgressView phase={phase} preview={localPreview || picked?.file_url || ''} look={look} />}
+            {phase.kind === 'script' && (
+              <div className="mc-script">
+                <div className="mc-script-head">
+                  <Icon name="record_voice_over" size={22} />
+                  <div>
+                    <h3>Tell us what you say in the clip</h3>
+                    <p>{phase.reason} Paste your script and we’ll time the captions to it.</p>
                   </div>
                 </div>
-              )}
-              {phase.kind === 'failed' && (
-                <div className="mc-failed">
-                  <Icon name="error" size={28} />
-                  <h3>That didn’t finish</h3>
-                  <p>{phase.message}</p>
-                  <div className="mc-row">
-                    <button type="button" className="mc-btn mc-btn-ghost" onClick={reset}>Start over</button>
-                    {job && <button type="button" className="mc-btn mc-btn-magic" onClick={retryReel}><Icon name="refresh" size={18} /> Try again</button>}
-                  </div>
-                </div>
-              )}
-            </section>
-          ) : (
-            <>
-              <section className="mc-grid">
-                <div className="mc-panel">
-                  <div className="mc-step"><span>1</span> Your clip</div>
-                  <div
-                    className={`mc-drop ${dragging ? 'is-drag' : ''} ${ready ? 'has-file' : ''}`}
-                    onDragOver={(e) => { e.preventDefault(); e.stopPropagation(); setDragging(true); }}
-                    onDragLeave={() => setDragging(false)}
-                    onDrop={(e) => { e.preventDefault(); e.stopPropagation(); setDragging(false); chooseFile(e.dataTransfer.files?.[0]); }}
-                    onClick={() => inputRef.current?.click()}
-                    role="button"
-                    tabIndex={0}
-                    onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') inputRef.current?.click(); }}
-                  >
-                    {ready ? (
-                      <div className="mc-drop-file">
-                        <video src={localPreview || picked?.file_url} muted playsInline preload="metadata" className="mc-drop-thumb" />
-                        <div className="mc-drop-meta">
-                          <strong>{file?.name || picked?.title}</strong>
-                          <span>{picked?.duration ? pressTimecode(picked.duration) : file ? `${(file.size / 1048576).toFixed(1)} MB` : ''} · click to change</span>
-                        </div>
-                        <Icon name="check_circle" size={22} fill={1} className="mc-ok" />
-                      </div>
-                    ) : (
-                      <>
-                        <div className="mc-drop-icon"><Icon name="video_call" size={30} /></div>
-                        <strong>Drop a video or click to upload</strong>
-                        <span>Talking head, vlog, podcast, demo · MP4 / MOV · up to 2 GB</span>
-                      </>
-                    )}
-                  </div>
-                  <input ref={inputRef} type="file" accept={VIDEO_ACCEPT} className="sr-only" onChange={(e) => { chooseFile(e.target.files?.[0]); e.target.value = ''; }} />
-                  {library.length > 0 && (
-                    <div className="mc-library">
-                      <span className="mc-label">Or use a recent clip</span>
-                      <div className="mc-chips">
-                        {library.map((v) => (
-                          <button
-                            type="button"
-                            key={v.id}
-                            className={`mc-chip ${videoId === v.id ? 'is-on' : ''}`}
-                            onClick={() => { setFile(null); setVideoId(v.id); }}
-                          >
-                            <Icon name="movie" size={14} /> {v.title.slice(0, 28)}
-                          </button>
-                        ))}
-                      </div>
-                    </div>
-                  )}
-                  <button type="button" className="mc-link" onClick={trySample}>
-                    <Icon name="play_circle" size={16} /> No clip handy? Try the sample
+                <textarea
+                  className="mc-textarea"
+                  rows={6}
+                  value={script}
+                  onChange={(e) => setScript(e.target.value)}
+                  placeholder="Paste the words spoken in this clip…"
+                  autoFocus
+                />
+                <div className="mc-row">
+                  <button type="button" className="mc-btn mc-btn-ghost" onClick={reset}>Back</button>
+                  <button type="button" className="mc-btn mc-btn-magic" onClick={useScript} disabled={script.trim().length < 20}>
+                    <Icon name="auto_awesome" size={18} fill={1} /> Continue
                   </button>
                 </div>
-
-                <div className="mc-panel">
-                  <div className="mc-step"><span>2</span> Pick a look</div>
-                  <div className="mc-looks">
-                    {LOOKS.map((item) => (
-                      <button
-                        type="button"
-                        key={item.id}
-                        className={`mc-look ${look === item.id ? 'is-on' : ''}`}
-                        onClick={() => setLook(item.id)}
-                        aria-pressed={look === item.id}
-                      >
-                        <LookPreview kind={item.preview} />
-                        <div className="mc-look-body">
-                          <strong>{item.name}</strong>
-                          <span>{item.vibe}</span>
-                        </div>
-                      </button>
-                    ))}
-                  </div>
-                  <div className="mc-look-detail">
-                    {LOOKS.find((l) => l.id === look)?.bullets.map((b) => (
-                      <span key={b}><Icon name="check" size={14} /> {b}</span>
-                    ))}
-                  </div>
-                  <label className="mc-toggle">
-                    <input type="checkbox" checked={music} onChange={(e) => setMusic(e.target.checked)} />
-                    <span className="mc-switch" aria-hidden />
-                    Background music (auto-ducked under your voice)
-                  </label>
-                </div>
-              </section>
-
-              <div className="mc-dock" role="region" aria-label="Generate">
-                <div className="mc-dock-summary">
-                  <span className={`mc-dock-item ${ready ? 'is-set' : ''}`}>
-                    <Icon name={ready ? 'check_circle' : 'radio_button_unchecked'} size={18} fill={ready ? 1 : 0} />
-                    <span>{ready ? (file?.name || picked?.title || 'Clip ready') : 'Add a clip'}</span>
-                  </span>
-                  <span className="mc-dock-item is-set">
-                    <Icon name="check_circle" size={18} fill={1} />
-                    <span>{LOOKS.find((l) => l.id === look)?.name}{music ? ' · music on' : ''}</span>
-                  </span>
-                </div>
-                <button type="button" className="mc-btn mc-btn-magic mc-btn-xl" onClick={go} disabled={!ready}>
-                  <Icon name="auto_awesome" size={20} fill={1} />
-                  Generate reel
-                </button>
               </div>
-
-              <section className="mc-what">
-                {[
-                  { icon: 'content_cut', title: 'Dead air removed', text: 'Pauses and ums cut into tight jump cuts.' },
-                  { icon: 'zoom_in', title: 'Punch-in zooms', text: 'Every cut changes framing, like a second camera.' },
-                  { icon: 'closed_caption', title: 'Word-pop captions', text: 'Big, timed, highlighted — readable on mute.' },
-                  { icon: 'music_note', title: 'Music & SFX', text: 'A bed that ducks under your voice, whooshes on hits.' },
-                  { icon: 'view_carousel', title: 'Carousel', text: 'Swipeable cards written from the same moment.' },
-                  { icon: 'tag', title: 'Caption & hashtags', text: 'Hook, post copy and SRT files, ready to paste.' },
-                ].map((f) => (
-                  <div key={f.title} className="mc-feature">
-                    <Icon name={f.icon} size={20} />
-                    <strong>{f.title}</strong>
-                    <span>{f.text}</span>
-                  </div>
-                ))}
-              </section>
-            </>
-          )}
+            )}
+            {phase.kind === 'failed' && (
+              <div className="mc-failed">
+                <Icon name="error" size={28} />
+                <h3>That didn’t finish</h3>
+                <p>{phase.message}</p>
+                <div className="mc-row">
+                  <button type="button" className="mc-btn mc-btn-ghost" onClick={reset}>Start over</button>
+                  {job && <button type="button" className="mc-btn mc-btn-magic" onClick={retryReel}><Icon name="refresh" size={18} /> Try again</button>}
+                </div>
+              </div>
+            )}
+          </section>
         </div>
+      ) : (
+        <>
+          <section className="mc-hero">
+            <p className="mc-kicker"><i aria-hidden /> Magic Click</p>
+            <h1 className="mc-title">
+              Drop a clip.
+              <br />
+              <span>Get a reel worth posting.</span>
+            </h1>
+            <p className="mc-sub">
+              Jump cuts, zooms, word-by-word captions and music — edited for you. The carousel and caption come with it.
+            </p>
+
+            <div
+              className={`mc-dropbar ${dragging ? 'is-drag' : ''} ${ready ? 'has-file' : ''}`}
+              onDragOver={(e) => { e.preventDefault(); e.stopPropagation(); setDragging(true); }}
+              onDragLeave={() => setDragging(false)}
+              onDrop={(e) => { e.preventDefault(); e.stopPropagation(); setDragging(false); chooseFile(e.dataTransfer.files?.[0]); }}
+            >
+              {ready ? (
+                <div className="mc-dropbar__file">
+                  <video src={localPreview || picked?.file_url} muted playsInline preload="metadata" />
+                  <div className="min-w-0">
+                    <strong>{file?.name || picked?.title}</strong>
+                    <span>{picked?.duration ? pressTimecode(picked.duration) : file ? `${(file.size / 1048576).toFixed(1)} MB` : ''}</span>
+                  </div>
+                  <button type="button" className="mc-dropbar__x" aria-label="Remove clip" onClick={() => { setFile(null); setVideoId(''); }}>
+                    <Icon name="close" size={16} />
+                  </button>
+                </div>
+              ) : (
+                <button type="button" className="mc-dropbar__pick" onClick={() => inputRef.current?.click()}>
+                  <Icon name="upload" size={19} />
+                  <span>Drop a video here, or <u>browse</u></span>
+                </button>
+              )}
+              <button type="button" className="mc-btn mc-btn-magic mc-dropbar__go" onClick={go} disabled={!ready}>
+                Generate reel
+              </button>
+            </div>
+            <input ref={inputRef} type="file" accept={VIDEO_ACCEPT} className="sr-only" onChange={(e) => { chooseFile(e.target.files?.[0]); e.target.value = ''; }} />
+
+            <div className="mc-under">
+              {library.length > 0 && (
+                <div className="mc-recent">
+                  <span>Recent</span>
+                  {library.map((v) => (
+                    <button type="button" key={v.id} className={`mc-chip ${videoId === v.id ? 'is-on' : ''}`} onClick={() => { setFile(null); setVideoId(v.id); }}>
+                      {v.title.slice(0, 26)}
+                    </button>
+                  ))}
+                </div>
+              )}
+              <button type="button" className="mc-link" onClick={trySample}>
+                <Icon name="play_circle" size={16} /> Try the sample clip
+              </button>
+            </div>
+
+            <ul className="mc-proof" aria-label="What Magic Click does">
+              <li><Icon name="content_cut" size={16} /> Cuts dead air</li>
+              <li><Icon name="zoom_in" size={16} /> Punch-in zooms</li>
+              <li><Icon name="closed_caption" size={16} /> Word captions</li>
+              <li><Icon name="music_note" size={16} /> Music &amp; SFX</li>
+              <li><Icon name="view_carousel" size={16} /> Carousel</li>
+              <li><Icon name="notes" size={16} /> Caption &amp; hashtags</li>
+            </ul>
+          </section>
+
+          <section className="mc-looks-section" aria-labelledby="mc-looks-title">
+            <div className="mc-looks-head">
+              <div>
+                <h2 id="mc-looks-title">Choose a look</h2>
+                <p>Every example below was edited by Magic Click. Hover to play.</p>
+              </div>
+              <label className="mc-toggle">
+                <input type="checkbox" checked={music} onChange={(e) => setMusic(e.target.checked)} />
+                <span className="mc-switch" aria-hidden />
+                Background music
+              </label>
+            </div>
+            <div className="mc-looks" role="radiogroup" aria-label="Edit style">
+              {LOOKS.map((item) => (
+                <LookTile key={item.id} item={item} selected={look === item.id} onSelect={() => setLook(item.id)} />
+              ))}
+            </div>
+          </section>
+
+          <div className="mc-float" role="region" aria-label="Generate">
+            <span className="mc-float__item">
+              <Icon name={ready ? 'movie' : 'upload'} size={17} />
+              <span>{ready ? (file?.name || picked?.title || 'Clip ready') : 'No clip yet'}</span>
+            </span>
+            <span className="mc-float__sep" aria-hidden />
+            <span className="mc-float__item">
+              <Icon name="style" size={17} />
+              <span>{lookCard?.name}{music ? ' + music' : ''}</span>
+            </span>
+            <button type="button" className="mc-btn mc-btn-magic" onClick={ready ? go : () => inputRef.current?.click()}>
+              {ready ? 'Generate reel' : 'Upload a clip'}
+            </button>
+          </div>
+        </>
       )}
     </div>
+  );
+}
+
+function LookTile({ item, selected, onSelect }: { item: LookCard; selected: boolean; onSelect: () => void }) {
+  const ref = useRef<HTMLVideoElement>(null);
+  const play = () => { void ref.current?.play().catch(() => undefined); };
+  const stop = () => {
+    if (!ref.current || selected) return;
+    ref.current.pause();
+    ref.current.currentTime = 0;
+  };
+  useEffect(() => {
+    if (selected) play();
+    else stop();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [selected]);
+  return (
+    <button
+      type="button"
+      role="radio"
+      aria-checked={selected}
+      className={`mc-look ${selected ? 'is-on' : ''}`}
+      onClick={onSelect}
+      onMouseEnter={play}
+      onMouseLeave={stop}
+      onFocus={play}
+      onBlur={stop}
+    >
+      <div className="mc-look__media">
+        <video ref={ref} src={`/looks/${item.id}.mp4`} poster={`/looks/${item.id}.jpg`} muted loop playsInline preload="none" />
+        {selected && <span className="mc-look__check"><Icon name="check" size={15} /></span>}
+      </div>
+      <div className="mc-look__body">
+        <strong>{item.name}</strong>
+        <span>{item.vibe}</span>
+      </div>
+    </button>
   );
 }
 
@@ -547,21 +547,6 @@ function ProgressView({ phase, preview, look }: { phase: Extract<Phase, { kind: 
         </ol>
         <p className="mc-hint">You can leave this screen — the render keeps going on the server.</p>
       </div>
-    </div>
-  );
-}
-
-function LookPreview({ kind }: { kind: LookCard['preview'] }) {
-  return (
-    <div className={`mc-lp mc-lp-${kind}`} aria-hidden>
-      <div className="mc-lp-bg" />
-      <div className="mc-lp-person"><i /><b /></div>
-      {kind === 'bold' && <div className="mc-lp-cap"><b>STOP</b> <em>SCROLLING</em></div>}
-      {kind === 'box' && <div className="mc-lp-cap">THIS <mark>CHANGES</mark></div>}
-      {kind === 'product' && <div className="mc-lp-cap">MEET <mark>THE APP</mark></div>}
-      {kind === 'clean' && <div className="mc-lp-cap">Here’s how it <em>works</em></div>}
-      {kind === 'editorial' && <div className="mc-lp-cap">the <i>quiet</i> part</div>}
-      {kind === 'minimal' && <div className="mc-lp-cap">Shot on a Tuesday morning.</div>}
     </div>
   );
 }
@@ -626,8 +611,11 @@ function Result({ job, onNew, onRestyle }: { job: PressJob; onNew: () => void; o
       </header>
 
       <div className="mc-result-grid">
-        <div className="mc-phone">
-          <video src={bundle.fileUrl} controls autoPlay muted loop playsInline className="mc-phone-media" />
+        <div className="mc-player">
+          <video aria-hidden src={bundle.fileUrl} autoPlay muted loop playsInline className="mc-player__ambient" tabIndex={-1} />
+          <div className="mc-phone">
+            <video src={bundle.fileUrl} controls autoPlay muted loop playsInline className="mc-phone-media" />
+          </div>
         </div>
 
         <div className="mc-panel mc-result-panel">
