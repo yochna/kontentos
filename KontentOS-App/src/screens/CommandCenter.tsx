@@ -25,9 +25,9 @@ export default function CommandCenter() {
 
     return [
       {
-        phase: 'In · Ideas',
+        phase: 'Step 1 · Ideas',
         icon: 'auto_awesome',
-        title: 'Find the angle',
+        title: 'Find an idea',
         headline: activeDraft?.idea
           ? activeDraft.idea.title
           : savedIdeas.length > 0
@@ -38,16 +38,16 @@ export default function CommandCenter() {
         done: hasIdeas,
       },
       {
-        phase: 'In · Upload',
+        phase: 'Step 2 · Upload',
         icon: 'smart_display',
-        title: 'Bring the take in',
+        title: 'Upload footage',
         headline: hasVideos ? `${videos.length} clip${videos.length === 1 ? '' : 's'} on the bench` : 'No footage yet',
         meta: hasVideos ? 'Ready to cut' : 'Drop a video anywhere on the bench',
         screenId: 'raw-reel' as ScreenId,
         done: hasVideos,
       },
       {
-        phase: 'Cut · Editor',
+        phase: 'Step 3 · Edit',
         icon: 'content_cut',
         title: 'Cut & caption',
         headline: activeDraft?.project ? 'Timeline project active' : 'No timeline saved yet',
@@ -56,9 +56,9 @@ export default function CommandCenter() {
         done: hasProject,
       },
       {
-        phase: 'Out · Ship',
+        phase: 'Step 4 · Publish',
         icon: 'schedule_send',
-        title: 'Queue it',
+        title: 'Schedule it',
         headline: hasScheduled ? `${scheduled.length} post${scheduled.length === 1 ? '' : 's'} queued` : 'Nothing queued',
         meta: hasScheduled ? 'Waiting on its date' : 'KontentOS holds the plan; you post it',
         screenId: 'publish-schedule' as ScreenId,
@@ -101,8 +101,8 @@ export default function CommandCenter() {
       <PageHeader
         eyebrow={`${greeting}, ${firstName}`}
         icon="space_dashboard"
-        title="Cutting room desk"
-        description="From the first angle to the final post — one cut at a time."
+        title="Your studio"
+        description="Everything you’re making this week, in one place."
       />
 
       {/* Pipeline */}
@@ -110,10 +110,10 @@ export default function CommandCenter() {
         <Reveal variant="fade">
           <div className="flex items-end justify-between mb-4">
             <div>
-              <h2 className="font-display text-[24px] text-ink">Where the cut stands</h2>
-              <p className="text-[13px] text-ink-muted mt-0.5">Four stations in order. Open one to pick up where you left off.</p>
+              <h2 className="font-display text-[24px] text-ink">Your workflow</h2>
+              <p className="text-[13px] text-ink-muted mt-0.5">Pick up where you left off.</p>
             </div>
-            <span className="text-[13px] text-ink-dim">In → Cut → Out</span>
+            <span className="text-[13px] text-ink-dim">Idea → Upload → Edit → Publish</span>
           </div>
         </Reveal>
         {/* Travelling light along the workflow spine — the four phases below are one continuous run. */}
@@ -157,7 +157,7 @@ export default function CommandCenter() {
           <div className="flex items-end justify-between mb-4">
             <div>
               <h2 className="font-display text-[24px] text-ink">Publishing week</h2>
-              <p className="text-[13px] text-ink-muted mt-0.5">A quiet view of what is queued and what is still open.</p>
+              <p className="text-[13px] text-ink-muted mt-0.5">What’s scheduled and which days are still open.</p>
             </div>
             <Button variant="ghost" size="sm" icon="calendar_today" onClick={() => navigate('calendar')}>
               Open calendar

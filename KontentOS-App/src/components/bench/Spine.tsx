@@ -3,7 +3,7 @@ import { MAGIC_STATION, PHASES, STATION_BY_ID, UTILITY_STATIONS, type StationId 
 import { useDisplayProfile } from '@/lib/store';
 
 /**
- * The sidebar. Magic Click is the front door, so it sits on top as the one gradient button;
+ * The sidebar. Magic Click is the front door, so it sits on top as the one solid accent button;
  * everything else is grouped by what the creator is doing — create, edit, publish, grow.
  */
 export function Spine({
@@ -17,9 +17,9 @@ export function Spine({
   const magicOn = station === MAGIC_STATION.id;
 
   return (
-    <aside data-tour="spine" className="kt-side hidden w-[232px] shrink-0 flex-col border-r border-line bg-surface/80 backdrop-blur-xl lg:flex">
+    <aside data-tour="spine" className="kt-side hidden w-[232px] shrink-0 flex-col border-r border-line bg-surface lg:flex">
       <div className="flex h-[64px] items-center gap-2.5 px-5">
-        <span className="kt-logo grid h-8 w-8 place-items-center rounded-[10px] font-display text-[15px] font-extrabold text-white">K</span>
+        <span className="kt-logo grid h-8 w-8 place-items-center rounded-[9px] font-display text-[15px] font-extrabold text-white">K</span>
         <span className="font-display text-[17px] font-bold tracking-[-0.02em] text-ink">KontentOS</span>
       </div>
 
@@ -59,7 +59,7 @@ export function Spine({
           aria-label={`Account settings for ${profile.name}`}
           className="kt-focus mt-2 flex w-full items-center gap-2.5 rounded-[10px] px-2.5 py-2 text-left transition-colors hover:bg-surface-2"
         >
-          <span className="grid h-8 w-8 shrink-0 place-items-center rounded-full bg-gradient-to-br from-[var(--magic-1)] to-[var(--magic-2)] font-display text-[12.5px] font-bold text-white">
+          <span className="grid h-8 w-8 shrink-0 place-items-center rounded-full bg-[var(--accent)] font-display text-[12.5px] font-bold text-white">
             {profile.initials || '·'}
           </span>
           <span className="min-w-0 flex-1">

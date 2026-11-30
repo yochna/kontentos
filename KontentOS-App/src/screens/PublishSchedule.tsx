@@ -983,7 +983,7 @@ export default function PublishSchedule() {
                 ) : (
                   <div
                     className="absolute inset-0"
-                    style={{ background: 'linear-gradient(165deg, #285C4D, #1E2522 65%, #000)' }}
+                    style={{ background: '#1E2522' }}
                   />
                 )}
 
