@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import type React from 'react';
 import { Icon } from '@/lib/icons';
 import { api } from '@/lib/api';
 import { useStore } from '@/lib/store';
@@ -95,6 +96,8 @@ export default function MagicCreate() {
   const [dragging, setDragging] = useState(false);
   const inputRef = useRef<HTMLInputElement>(null);
   const pollRef = useRef<number | null>(null);
+  const [editing, setEditing] = useState<null | { detail: string; pct?: number; changes: string[] }>(null);
+  const editingRef = useRef(false);
   const payload = useNavPayload<{ videoId?: string }>('create');
   useEffect(() => {
     if (payload?.videoId) {
@@ -166,6 +169,26 @@ export default function MagicCreate() {
         setJob(current);
         const reel = current.steps.find((s) => s.id === 'reel');
         const writing = current.steps.filter((s) => s.id !== 'reel');
+        if (editingRef.current) {
+          if (reel?.state === 'failed') {
+            editingRef.current = false;
+            setEditing(null);
+            notify.bad(reel.detail || 'That edit could not be rendered.');
+            return;
+          }
+          if (reel?.state === 'done') {
+            editingRef.current = false;
+            setEditing(null);
+            void store.refresh?.();
+            notify.ok('Edit applied. Your reel is updated.');
+            return;
+          }
+          const pct = /(\d+)%/.exec(reel?.detail || '');
+          setEditing((prev) => ({ changes: prev?.changes ?? [], detail: reel?.detail || 'Re-editing…', pct: pct ? Number(pct[1]) : undefined }));
+          misses = 0;
+          pollRef.current = window.setTimeout(tick, POLL_MS);
+          return;
+        }
         if (reel?.state === 'failed') {
           setPhase({ kind: 'failed', message: reel.detail || 'The reel could not be rendered.' });
           return;
@@ -313,6 +336,19 @@ export default function MagicCreate() {
     }
   }, [job, go, music, accent, poll]);
 
+  const remix = useCallback(async (input: { instruction?: string; tweaks?: Record<string, unknown> }) => {
+    if (!job || editingRef.current) return;
+    try {
+      const { job: next, changes } = await api.remixPress(job.id, input);
+      setJob(next);
+      editingRef.current = true;
+      setEditing({ detail: 'Applying your edits…', changes });
+      poll(next.id);
+    } catch (err) {
+      notify.bad(err instanceof Error ? err.message : 'That edit could not start.');
+    }
+  }, [job, poll]);
+
   const reset = () => {
     if (pollRef.current) window.clearTimeout(pollRef.current);
     setPhase({ kind: 'pick' });
@@ -327,7 +363,7 @@ export default function MagicCreate() {
   return (
     <div className="mc-root">
       {phase.kind === 'done' && job?.bundle ? (
-        <Result job={job} onNew={reset} onRestyle={(id) => { setLook(id); reset(); }} />
+        <Result job={job} editing={editing} onRemix={remix} onNew={reset} onRestyle={(id) => { setLook(id); reset(); }} />
       ) : working || phase.kind === 'failed' || phase.kind === 'script' ? (
         <div className="mc-wrap">
           <section className="mc-stage-panel">
@@ -551,7 +587,19 @@ function ProgressView({ phase, preview, look }: { phase: Extract<Phase, { kind: 
   );
 }
 
-function Result({ job, onNew, onRestyle }: { job: PressJob; onNew: () => void; onRestyle: (id: PressStyleId) => void }) {
+function Result({
+  job,
+  editing,
+  onRemix,
+  onNew,
+  onRestyle,
+}: {
+  job: PressJob;
+  editing: null | { detail: string; pct?: number; changes: string[] };
+  onRemix: (input: { instruction?: string; tweaks?: Record<string, unknown> }) => void;
+  onNew: () => void;
+  onRestyle: (id: PressStyleId) => void;
+}) {
   const store = useStore();
   const bundle = job.bundle!;
   const [tab, setTab] = useState<'caption' | 'carousel' | 'files'>('caption');
@@ -612,13 +660,24 @@ function Result({ job, onNew, onRestyle }: { job: PressJob; onNew: () => void; o
 
       <div className="mc-result-grid">
         <div className="mc-player">
+          <Burst />
           <video aria-hidden src={bundle.fileUrl} autoPlay muted loop playsInline className="mc-player__ambient" tabIndex={-1} />
-          <div className="mc-phone">
-            <video src={bundle.fileUrl} controls autoPlay muted loop playsInline className="mc-phone-media" />
+          <div className={`mc-phone ${editing ? 'is-editing' : ''}`}>
+            <video key={bundle.fileUrl} src={bundle.fileUrl} controls autoPlay muted loop playsInline className="mc-phone-media mc-reveal" />
+            {editing && (
+              <div className="mc-editing" role="status">
+                <span className="mc-spinner" />
+                <strong>Re-editing your reel</strong>
+                {editing.changes.length > 0 && <span className="mc-editing__changes">{editing.changes.join(' · ')}</span>}
+                {typeof editing.pct === 'number' && <div className="mc-bar w-40"><i style={{ width: `${Math.max(4, editing.pct)}%` }} /></div>}
+              </div>
+            )}
           </div>
         </div>
 
         <div className="mc-panel mc-result-panel">
+          <AiEditPanel job={job} busy={!!editing} onRemix={onRemix} />
+
           <div className="mc-tabs" role="tablist">
             {([
               ['caption', 'Caption', 'notes'],
@@ -706,6 +765,110 @@ function Result({ job, onNew, onRestyle }: { job: PressJob; onNew: () => void; o
           </div>
         </div>
       </div>
+    </div>
+  );
+}
+
+const EDIT_SUGGESTIONS: { label: string; instruction: string }[] = [
+  { label: 'Bigger captions', instruction: 'bigger captions' },
+  { label: 'Captions on top', instruction: 'captions at the top' },
+  { label: 'More zooms', instruction: 'more zooms' },
+  { label: 'Faster pace', instruction: 'faster' },
+  { label: 'Box highlights', instruction: 'box captions' },
+  { label: 'Cinematic look', instruction: 'cinematic moody look' },
+  { label: 'Black & white', instruction: 'black and white' },
+  { label: 'Lo-fi music', instruction: 'lofi music' },
+  { label: 'No music', instruction: 'no music' },
+  { label: 'More impact', instruction: 'add shake and sound effects and flash transitions' },
+];
+
+function AiEditPanel({
+  job,
+  busy,
+  onRemix,
+}: {
+  job: PressJob;
+  busy: boolean;
+  onRemix: (input: { instruction?: string }) => void;
+}) {
+  const [text, setText] = useState('');
+  const edits = job.plan.edits ?? [];
+  const submit = (instruction: string) => {
+    const value = instruction.trim();
+    if (!value || busy) return;
+    onRemix({ instruction: value });
+    setText('');
+  };
+  return (
+    <section className="mc-ai" aria-label="Edit with AI">
+      <div className="mc-ai__head">
+        <span className="mc-ai__badge"><Icon name="auto_awesome" size={15} fill={1} /></span>
+        <div>
+          <strong>Edit with AI</strong>
+          <span>Say what to change. The reel is re-cut from your original take.</span>
+        </div>
+      </div>
+      <form
+        className="mc-ai__box"
+        onSubmit={(e) => {
+          e.preventDefault();
+          submit(text);
+        }}
+      >
+        <input
+          value={text}
+          onChange={(e) => setText(e.target.value)}
+          placeholder="e.g. bigger captions at the top, more zooms, lo-fi music"
+          aria-label="Describe your edit"
+          disabled={busy}
+        />
+        <button type="submit" className="mc-btn mc-btn-magic" disabled={busy || !text.trim()}>
+          {busy ? 'Editing…' : 'Apply'}
+        </button>
+      </form>
+      <div className="mc-ai__chips">
+        {EDIT_SUGGESTIONS.map((s) => (
+          <button key={s.label} type="button" className="mc-chip" disabled={busy} onClick={() => submit(s.instruction)}>
+            {s.label}
+          </button>
+        ))}
+      </div>
+      {edits.length > 0 && (
+        <ol className="mc-ai__log">
+          {edits.slice(-3).reverse().map((e) => (
+            <li key={e.at}>
+              <Icon name="history" size={14} />
+              <span>{e.changes.join(', ')}</span>
+            </li>
+          ))}
+        </ol>
+      )}
+    </section>
+  );
+}
+
+/** A short celebratory burst when a reel lands. Solid squares, no gradients; skipped for reduced motion. */
+function Burst() {
+  const colours = ['var(--accent)', '#ffffff', '#FFE14D', '#3BE58A', '#8B5CF6'];
+  const pieces = Array.from({ length: 22 }, (_, i) => {
+    const angle = (i / 22) * Math.PI * 2;
+    const dist = 120 + ((i * 37) % 90);
+    return {
+      dx: `${Math.round(Math.cos(angle) * dist)}px`,
+      dy: `${Math.round(Math.sin(angle) * dist - 40)}px`,
+      rot: `${(i * 67) % 360}deg`,
+      delay: `${(i % 5) * 0.03}s`,
+      colour: colours[i % colours.length],
+    };
+  });
+  return (
+    <div className="mc-burst" aria-hidden>
+      {pieces.map((p, i) => (
+        <i
+          key={i}
+          style={{ background: p.colour, animationDelay: p.delay, ['--dx' as string]: p.dx, ['--dy' as string]: p.dy, ['--rot' as string]: p.rot } as React.CSSProperties}
+        />
+      ))}
     </div>
   );
 }

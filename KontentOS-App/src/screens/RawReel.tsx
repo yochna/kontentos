@@ -1,5 +1,6 @@
 ﻿import { useEffect, useMemo, useRef, useState } from 'react';
 import { Icon } from '@/lib/icons';
+import { Switch } from '@/components/ui/switch';
 import { Button, Card, PageHeader, PageShell, StatusPill, Badge } from '@/components/ui';
 import { ReelPreview } from '@/components/ReelPreview';
 import {
@@ -917,26 +918,15 @@ export default function RawReel() {
                   Speech gets real subtitles. Silent clips get short visual text, never fake dialogue.
                 </p>
               </div>
-              <button
-                type="button"
-                role="switch"
-                aria-checked={subtitlesOn}
+              <Switch
+                checked={subtitlesOn}
                 aria-label="Burn in subtitles or on-screen text"
-                onClick={() => {
+                onCheckedChange={() => {
                   setSubtitlesOn((value) => !value);
                   setResult(null);
                   resetVariants();
                 }}
-                className={`relative h-7 w-12 shrink-0 rounded-full border transition-colors kt-focus ${
-                  subtitlesOn ? 'bg-primary border-primary' : 'bg-surface border-line-strong'
-                }`}
-              >
-                <span
-                  className={`absolute top-0.5 h-5 w-5 rounded-full bg-white shadow transition-transform ${
-                    subtitlesOn ? 'translate-x-6' : 'translate-x-0.5'
-                  }`}
-                />
-              </button>
+              />
             </div>
             {aiStatus && !aiStatus.hasGeminiKey && (
               <div className="mb-4 flex flex-wrap items-center gap-3 rounded-card border border-primary/25 bg-primary-soft/40 px-3.5 py-3">
@@ -986,26 +976,24 @@ export default function RawReel() {
 
               <button
                 type="button"
-                onClick={create}
-                disabled={busy || rendering || !video}
+                onClick={() => video && navigate('create', { videoId: video.id })}
+                disabled={!video}
                 data-route="magic"
-                className="kt-route-card group rounded-card border border-primary bg-primary-soft p-4 pl-5 text-left transition-all ring-2 ring-primary/15 hover:ring-primary/25 kt-focus disabled:opacity-60"
+                className="kt-route-card group rounded-card border border-[var(--accent)] bg-surface-2 p-4 pl-5 text-left transition-all kt-focus disabled:opacity-60"
               >
                 <div className="flex items-start justify-between gap-3">
-                  <span className="grid h-9 w-9 shrink-0 place-items-center rounded-btn bg-primary text-on-primary">
-                    <Icon name={busy ? 'autorenew' : 'auto_awesome'} size={19} className={busy ? 'kt-spin' : ''} />
+                  <span className="grid h-9 w-9 shrink-0 place-items-center rounded-btn bg-[var(--accent)] text-[#1a0c00]">
+                    <Icon name="auto_awesome" size={19} fill={1} />
                   </span>
-                  <Badge tone="primary">Magic click</Badge>
+                  <Badge tone="primary">Magic Click</Badge>
                 </div>
-                <div className="mt-3 text-[14px] font-semibold text-ink">
-                  {busy ? 'Assembling three options…' : 'Make it for me'}
-                </div>
+                <div className="mt-3 text-[14px] font-semibold text-ink">Make it for me</div>
                 <p className="mt-1 text-[12px] leading-relaxed text-ink-dim">
-                  One click reads the take, writes the copy and builds three genuinely different reels.
-                  Pick one, then export only that MP4.
+                  Pick a look and get a finished reel with jump cuts, zooms, captions and music, plus the carousel and caption.
+                  Then tweak it by telling the AI what to change.
                 </p>
-                <span className="mt-3 inline-flex items-center gap-1 text-[12px] font-semibold text-primary">
-                  {result ? 'Generate three new options' : 'Generate 3 reel options'}
+                <span className="mt-3 inline-flex items-center gap-1 text-[12px] font-semibold text-ink">
+                  Open Magic Click
                   <Icon name="arrow_forward" size={15} className="transition-transform group-hover:translate-x-0.5" />
                 </span>
               </button>

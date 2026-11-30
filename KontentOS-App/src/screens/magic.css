@@ -226,3 +226,83 @@
   .mc-scan::after, .mc-spinner, .mc-shimmer { animation: none; }
   .mc-look:hover .mc-look__media { transform: none; }
 }
+
+/* ---------- Edit with AI ---------- */
+.mc-ai { margin-bottom: 18px; padding: 16px; border-radius: 14px; border: 1px solid var(--line-strong); background: var(--surface-2); }
+.mc-ai__head { display: flex; gap: 12px; align-items: flex-start; margin-bottom: 12px; }
+.mc-ai__head strong { display: block; font-size: 15px; font-weight: 600; color: var(--ink); }
+.mc-ai__head span { font-size: 13px; color: var(--ink-muted); }
+.mc-ai__badge { display: grid; place-items: center; width: 30px; height: 30px; flex: none; border-radius: 8px; color: #1a0c00; background: var(--accent); }
+.mc-ai__box { display: flex; gap: 8px; padding: 5px; border-radius: 11px; border: 1px solid var(--line-strong); background: var(--surface); transition: border-color .15s, box-shadow .15s; }
+.mc-ai__box:focus-within { border-color: var(--accent); box-shadow: 0 0 0 4px var(--accent-soft); }
+.mc-ai__box input { flex: 1; min-width: 0; height: 36px; padding: 0 10px; border: 0; background: none; color: var(--ink); font: inherit; font-size: 14px; outline: none; }
+.mc-ai__box input::placeholder { color: var(--ink-dim); }
+.mc-ai__box .mc-btn { height: 36px; }
+.mc-ai__chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
+.mc-ai__chips .mc-chip:disabled { opacity: .5; cursor: not-allowed; }
+.mc-ai__log { list-style: none; margin: 12px 0 0; padding: 10px 0 0; border-top: 1px solid var(--line); display: grid; gap: 4px; }
+.mc-ai__log li { display: flex; align-items: center; gap: 6px; font-size: 12.5px; color: var(--ink-dim); }
+
+.mc-phone.is-editing .mc-phone-media { filter: saturate(.4) brightness(.5); transition: filter .3s; }
+.mc-editing {
+  position: absolute; inset: 6px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px;
+  padding: 20px; border-radius: 13px; text-align: center; color: #fff; animation: mc-fade-in .25s ease-out;
+}
+.mc-editing strong { font-size: 15px; font-weight: 600; }
+.mc-editing__changes { font-size: 12.5px; color: rgba(255, 255, 255, .78); max-width: 220px; }
+
+/* ---------- Motion ---------- */
+@keyframes mc-rise { from { opacity: 0; transform: translateY(14px); } to { opacity: 1; transform: none; } }
+@keyframes mc-fade-in { from { opacity: 0; } to { opacity: 1; } }
+@keyframes mc-pop-in { 0% { opacity: 0; transform: scale(.94); } 60% { opacity: 1; transform: scale(1.015); } 100% { transform: scale(1); } }
+@keyframes mc-ring { 0% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--accent) 55%, transparent); } 100% { box-shadow: 0 0 0 14px transparent; } }
+@keyframes mc-check { 0% { transform: scale(.4); } 70% { transform: scale(1.18); } 100% { transform: scale(1); } }
+@keyframes mc-burst {
+  0% { opacity: 1; transform: translate(0, 0) rotate(0); }
+  100% { opacity: 0; transform: translate(var(--dx), var(--dy)) rotate(var(--rot)); }
+}
+
+/* Hero: one orchestrated entrance. */
+.mc-hero > * { animation: mc-rise .7s cubic-bezier(.2, .8, .2, 1) both; }
+.mc-hero > :nth-child(1) { animation-delay: .02s; }
+.mc-hero > :nth-child(2) { animation-delay: .08s; }
+.mc-hero > :nth-child(3) { animation-delay: .16s; }
+.mc-hero > :nth-child(4) { animation-delay: .24s; }
+.mc-hero > :nth-child(6) { animation-delay: .32s; }
+.mc-hero > :nth-child(7) { animation-delay: .4s; }
+.mc-looks .mc-look { animation: mc-rise .6s cubic-bezier(.2, .8, .2, 1) both; }
+.mc-looks .mc-look:nth-child(1) { animation-delay: .35s; }
+.mc-looks .mc-look:nth-child(2) { animation-delay: .41s; }
+.mc-looks .mc-look:nth-child(3) { animation-delay: .47s; }
+.mc-looks .mc-look:nth-child(4) { animation-delay: .53s; }
+.mc-looks .mc-look:nth-child(5) { animation-delay: .59s; }
+.mc-looks .mc-look:nth-child(6) { animation-delay: .65s; }
+.mc-look.is-on .mc-look__check { animation: mc-check .35s cubic-bezier(.2, .8, .2, 1); }
+
+/* The Generate button invites a click once a clip is in. */
+.mc-dropbar.has-file .mc-dropbar__go:not(:disabled) { animation: mc-ring 1.6s ease-out infinite; }
+.mc-dropbar.is-drag { transform: scale(1.015); }
+.mc-dropbar { transition: border-color .15s, box-shadow .15s, transform .2s; }
+
+/* Working: stages tick over, the done check pops. */
+.mc-stage.is-done .mc-stage-dot .material-symbols-outlined { animation: mc-check .4s cubic-bezier(.2, .8, .2, 1); }
+.mc-stage.is-active { animation: mc-fade-in .3s ease-out; }
+.mc-stage-panel { animation: mc-pop-in .45s cubic-bezier(.2, .8, .2, 1) both; }
+
+/* Result: the reel lands with a small burst. */
+.mc-result-head, .mc-result-panel { animation: mc-rise .6s cubic-bezier(.2, .8, .2, 1) both; }
+.mc-result-panel { animation-delay: .12s; }
+.mc-player { animation: mc-pop-in .6s cubic-bezier(.2, .8, .2, 1) both; }
+.mc-reveal { animation: mc-fade-in .5s ease-out; }
+.mc-burst { position: absolute; left: 50%; top: 40%; width: 0; height: 0; pointer-events: none; z-index: 3; }
+.mc-burst i {
+  position: absolute; width: 8px; height: 14px; border-radius: 2px; opacity: 0;
+  animation: mc-burst 1.1s cubic-bezier(.15, .7, .3, 1) forwards;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .mc-hero > *, .mc-looks .mc-look, .mc-stage-panel, .mc-result-head, .mc-result-panel, .mc-player, .mc-reveal,
+  .mc-look.is-on .mc-look__check, .mc-stage.is-done .mc-stage-dot .material-symbols-outlined, .mc-stage.is-active, .mc-editing { animation: none; }
+  .mc-dropbar.has-file .mc-dropbar__go:not(:disabled) { animation: none; }
+  .mc-burst { display: none; }
+}

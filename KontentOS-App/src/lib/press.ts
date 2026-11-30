@@ -216,6 +216,16 @@ export interface PressPlan {
   look?: VisualLook;
   edit?: PressEditId;
   director?: PressDirectorResult;
+  /** AI edits applied to the reel, cumulative, as composer tweaks. */
+  tweaks?: Record<string, unknown>;
+  /** What the creator asked for and what changed, newest last. */
+  edits?: PressEdit[];
+}
+
+export interface PressEdit {
+  instruction: string;
+  changes: string[];
+  at: string;
 }
 
 export interface PressJob {
