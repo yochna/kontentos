@@ -176,12 +176,18 @@ export default function MagicCreate() {
           const pct = /(\d+)%/.exec(reel?.detail || '');
           setPhase({ kind: 'working', stage: 'reel', detail: reel?.detail || 'Rendering…', pct: pct ? Number(pct[1]) : undefined });
         }
+        misses = 0;
       } catch (err) {
-        setPhase({ kind: 'failed', message: err instanceof Error ? err.message : 'Lost track of the render.' });
-        return;
+        // A free server can pause or restart for a moment; keep asking for about two minutes.
+        misses += 1;
+        if (misses > 80) {
+          setPhase({ kind: 'failed', message: err instanceof Error ? err.message : 'Lost track of the render.' });
+          return;
+        }
       }
       pollRef.current = window.setTimeout(tick, POLL_MS);
     };
+    let misses = 0;
     void tick();
   }, [store]);
 
@@ -658,7 +664,7 @@ function Result({ job, onNew, onRestyle }: { job: PressJob; onNew: () => void; o
           {tab === 'files' && (
             <div className="mc-files">
               <a className="mc-file" href={bundle.fileUrl} download={`${base}.mp4`}>
-                <Icon name="movie" size={20} /><div><strong>Reel · MP4</strong><span>1080×1920 · {pressTimecode(bundle.duration)} · {Math.max(1, Math.round(bundle.bytes / 1048576))} MB</span></div><Icon name="download" size={18} />
+                <Icon name="movie" size={20} /><div><strong>Reel · MP4</strong><span>Vertical 9:16 · {pressTimecode(bundle.duration)} · {Math.max(1, Math.round(bundle.bytes / 1048576))} MB</span></div><Icon name="download" size={18} />
               </a>
               {bundle.srt && (
                 <button type="button" className="mc-file" onClick={() => saveText(bundle.srt, `${base}.srt`, 'application/x-subrip')}>

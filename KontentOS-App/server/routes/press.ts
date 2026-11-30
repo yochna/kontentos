@@ -801,7 +801,7 @@ async function runComposedRender(input: {
       steps: [{
         id: 'reel',
         state: 'done',
-        detail: `${pressTimecode(result.duration)} · ${result.shots} shots${trimmed} · 1080×1920`,
+        detail: `${pressTimecode(result.duration)} · ${result.shots} shots${trimmed} · ${result.width}×${result.height}`,
       }],
     });
   } catch (err) {
