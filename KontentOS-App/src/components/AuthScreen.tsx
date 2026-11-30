@@ -14,56 +14,6 @@ const STEPS = [
   { n: 3, title: 'Press once', body: 'Everything comes back together.' },
 ];
 
-/**
- * What one press hands back, drawn in CSS so the first screen shows the product instead of
- * describing it: the vertical reel with its captions in the frame, a carousel card, and the
- * caption file. Nothing here is a screenshot, so it never goes stale or loads slowly.
- */
-function PressPreview() {
-  return (
-    <div aria-hidden className="relative mt-8 hidden items-end gap-4 sm:flex">
-      {/* The reel: 9:16, with the caption burned into the lower third. */}
-      <div className="relative aspect-[9/16] w-[148px] shrink-0 overflow-hidden rounded-[20px] border-[5px] border-[#050507] bg-[#2b2f3d] shadow-[var(--shadow-2)]">
-        <span className="absolute left-1/2 top-[34%] h-[38px] w-[38px] -translate-x-1/2 rounded-full bg-white/15" />
-        <span className="absolute bottom-0 left-1/2 h-[42%] w-[96px] -translate-x-1/2 rounded-t-[48px] bg-white/10" />
-        <span className="absolute left-1/2 top-[12%] -translate-x-1/2 whitespace-nowrap rounded-[5px] bg-white px-1.5 py-0.5 text-[8.5px] font-black tracking-tight text-[#0b0b0f]" style={{ fontFamily: 'Montserrat, Inter, sans-serif' }}>
-          STOP EDITING FOR HOURS
-        </span>
-        <p
-          className="absolute inset-x-2 bottom-[30%] text-center text-[15px] font-black leading-[1.05] text-white"
-          style={{ fontFamily: 'Montserrat, Inter, sans-serif', WebkitTextStroke: '3px #000', paintOrder: 'stroke fill' }}
-        >
-          FILM <span className="text-[#FFE14D]">ONCE</span>
-        </p>
-        <span className="absolute bottom-0 left-0 h-[4px] w-[58%] bg-[var(--accent)]" />
-      </div>
-
-      {/* A carousel card, with the lit word the real cards use. */}
-      <div className="relative aspect-[4/5] w-[170px] shrink-0 -rotate-2 rounded-card border border-line bg-surface p-3.5 shadow-[var(--shadow-2)]">
-        <p className="text-[9px] font-bold uppercase tracking-[0.1em] text-primary">Carousel</p>
-        <div className="mt-2.5 border-t border-line pt-4">
-          <p className="font-display text-[19px] font-bold leading-[1.1] text-ink">
-            One clip, <span className="text-primary">four</span> cards.
-          </p>
-          <p className="mt-2 text-[10.5px] leading-snug text-ink-dim">Your own words, laid out to swipe.</p>
-        </div>
-        <p className="absolute bottom-3 left-3.5 font-mono text-[8.5px] text-ink-dim">01 / 04</p>
-      </div>
-
-      {/* The caption file that goes with the reel. */}
-      <div className="hidden w-[190px] shrink-0 rounded-card border border-line bg-surface-2/70 p-3 font-mono text-[10px] leading-relaxed text-ink-dim md:block">
-        <p className="mb-1.5 tracking-[0.18em] text-ink-muted">CAPTIONS</p>
-        <p className="text-ink">1</p>
-        <p>00:00:00,000 → 00:00:02,500</p>
-        <p className="mb-1.5 text-ink">Most creators film one clip</p>
-        <p className="text-ink">2</p>
-        <p>00:00:02,500 → 00:00:05,000</p>
-        <p className="mb-2 text-ink">and post it once.</p>
-        <p className="tracking-wider text-primary">.SRT · .VTT</p>
-      </div>
-    </div>
-  );
-}
 
 /**
  * The studio belongs to one creator account, so nothing renders until they sign in.
@@ -161,41 +111,37 @@ export function AuthScreen({ onSignedIn }: { onSignedIn: (user: User) => void })
           : 'Sign in to pick up your clips, drafts and schedule.';
 
   return (
-    <div className="relative flex min-h-screen items-center justify-center overflow-hidden bg-app px-5 py-10 font-body text-ink">
-      {/* The same lamp that lights the bench: light from above, so the door is not a flat panel. */}
-      <span aria-hidden className="kt-graph absolute inset-0" />
+    <div className="kt-auth relative flex min-h-screen items-center justify-center overflow-hidden bg-app px-5 py-10 font-body text-ink">
+      <div aria-hidden className="kt-auth__wall">
+        {['hook', 'story', 'montage', 'explainer', 'product', 'documentary', 'hook', 'story'].map((id, i) => (
+          <video key={i} src={`/looks/${id}.mp4`} poster={`/looks/${id}.jpg`} muted autoPlay loop playsInline preload="metadata" />
+        ))}
+      </div>
+      <span aria-hidden className="kt-auth__veil" />
 
-      <div className="relative grid w-full max-w-[1080px] items-center gap-10 lg:grid-cols-[minmax(0,1fr)_400px] lg:gap-16">
+      <div className="relative grid w-full max-w-[1120px] items-center gap-12 lg:grid-cols-[minmax(0,1fr)_400px] lg:gap-20">
         <section aria-label="What KontentOS does" className="order-2 lg:order-1">
-          <span className="kt-page-chip"><Icon name="auto_awesome" size={15} />Magic Click for creators</span>
-          <h2 className="mt-3 max-w-[560px] font-display text-[30px] font-bold leading-[1.08] text-balance sm:text-[40px]">
-            One clip in. A reel, a carousel and captions out.
+          <p className="kt-auth__kicker"><i aria-hidden /> Magic Click for creators</p>
+          <h2 className="kt-auth__title">
+            Film once.
+            <br />
+            Post everywhere.
           </h2>
-          <p className="mt-4 max-w-[520px] text-[15px] leading-relaxed text-pretty text-ink-muted">
-            Upload a clip and pick a style. KontentOS cuts the dead air, adds zooms, captions and music, writes the
-            carousel and the caption, and hands it all back ready to publish.
+          <p className="mt-6 max-w-[46ch] text-[16px] leading-relaxed text-ink-muted">
+            Drop a clip and KontentOS edits the reel — jump cuts, zooms, captions and music — then writes the carousel and
+            the caption. Every video behind this page was made that way.
           </p>
-
-          <ol className="mt-6 grid max-w-[560px] gap-3 sm:grid-cols-3">
+          <ul className="kt-auth__list">
             {STEPS.map((step) => (
-              <li key={step.n} className="rounded-card border border-line bg-surface/70 p-3">
-                <span className="flex h-6 w-6 items-center justify-center rounded-[6px] bg-[var(--accent)] text-[11.5px] font-bold text-[var(--on-accent)]">
-                  {step.n}
-                </span>
-                <p className="mt-2 text-[13px] font-semibold text-ink">{step.title}</p>
-                <p className="mt-0.5 text-[12px] leading-snug text-ink-dim">{step.body}</p>
+              <li key={step.n}>
+                <strong>{step.title}</strong>
+                <span>{step.body}</span>
               </li>
             ))}
-          </ol>
-
-          <PressPreview />
-
-          <p className="mt-6 text-[12.5px] text-ink-dim">
-            No footage handy? Sign in and try the built-in sample clip.
-          </p>
+          </ul>
         </section>
 
-        <div className="kt-dialog kt-stagger relative order-1 w-full max-w-[400px] justify-self-center rounded-card border border-line bg-surface p-6 shadow-[var(--shadow-2)] lg:order-2">
+        <div className="kt-dialog kt-stagger kt-auth__card relative order-1 w-full max-w-[400px] justify-self-center rounded-[16px] border border-line-strong p-7 shadow-[var(--shadow-2)] lg:order-2">
           <div className="group mb-5 flex items-center gap-2.5">
             <span className="kt-logo flex h-9 w-9 items-center justify-center rounded-[10px] font-display text-[16px] font-extrabold text-white">
               K

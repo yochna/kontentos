@@ -55,6 +55,8 @@ function hostMemoryBytes(): number {
 export const REEL_FPS = 30;
 const RENDER_DEADLINE_MS = 12 * 60_000;
 const FRAME = 1 / REEL_FPS;
+/** Default highlight colour (the app's tangerine) when the Brand kit sets none. */
+export const REEL_ACCENT = '#FF7A1A';
 
 // ---------------------------------------------------------------------------------------------
 // Finishes: what each Magic Click style does to the footage.
@@ -585,7 +587,7 @@ export function buildCaptionsAss(input: CaptionsAssInput): string {
         ? `\\fscx100\\fscy100\\t(0,80,\\fscx${Math.round(spec.pop * 100 + 4)}\\fscy${Math.round(spec.pop * 100 + 4)})\\t(80,160,\\fscx${Math.round(spec.pop * 100)}\\fscy${Math.round(spec.pop * 100)})`
         : '';
       if (spec.box) {
-        const boxColour = item.emphasis ? spec.emphasis : hex6(input.accent, '#7C5CFF');
+        const boxColour = item.emphasis ? spec.emphasis : hex6(input.accent, REEL_ACCENT);
         const width = item.width + spec.size * 0.34;
         const height = spec.size * 1.0;
         push(2, wordStart, wordEnd, 'Cap', `${pos}\\p1\\bord0\\shad0\\1c${assColour(boxColour)}${popTags}`, roundedRect(width, height, spec.size * 0.2));
@@ -914,7 +916,7 @@ export interface ComposeReelResult {
 
 export async function composeReel(input: ComposeReelInput): Promise<ComposeReelResult> {
   const finish = reelFinish(input.styleId);
-  const accent = hex6(input.accent || '', finish.captions === 'clean' ? '#FFD43B' : '#7C5CFF');
+  const accent = hex6(input.accent || '', finish.captions === 'clean' ? '#FFD43B' : REEL_ACCENT);
   const spanDuration = round3(input.span.end - input.span.start);
   const source = await probeSource(input.sourcePath);
   const silences = source.hasAudio && finish.minSilence > 0
