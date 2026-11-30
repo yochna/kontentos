@@ -48,7 +48,6 @@ export const PHASES: Phase[] = [
     stations: [
       { id: 'home', label: 'Home', icon: 'space_dashboard', hint: 'Your week at a glance.' },
       { id: 'ideas', label: 'Ideas', icon: 'lightbulb', hint: 'Topics worth shooting.' },
-      { id: 'raw-reel', label: 'Uploads', icon: 'video_library', hint: 'Your footage and transcripts.' },
     ],
   },
   {
@@ -58,7 +57,6 @@ export const PHASES: Phase[] = [
     stations: [
       { id: 'smart-editor', label: 'Video editor', icon: 'movie_edit', hint: 'Timeline, captions, effects.' },
       { id: 'static-generator', label: 'Carousel studio', icon: 'view_carousel', hint: 'Design slide posts.' },
-      { id: 'press', label: 'Batch export', icon: 'stacks', hint: 'Advanced one-click with browser direction.' },
     ],
   },
   {
@@ -85,8 +83,14 @@ export const UTILITY_STATIONS: StationMeta[] = [
   { id: 'settings', label: 'Settings', icon: 'settings', hint: 'Account and workspace.' },
 ];
 
+/** Retired from the sidebar (folded into Library and Magic Click) but still addressable by old links. */
+export const RETIRED_STATIONS: StationMeta[] = [
+  { id: 'raw-reel', label: 'Library', icon: 'grid_view', hint: 'Uploads now live in the Library.' },
+  { id: 'press', label: 'Magic Click', icon: 'auto_awesome', hint: 'Batch export is now Magic Click.' },
+];
+
 export const STATION_BY_ID: Record<string, StationMeta> = Object.fromEntries(
-  [MAGIC_STATION, ...PHASES.flatMap((p) => p.stations), ...UTILITY_STATIONS].map(
+  [MAGIC_STATION, ...PHASES.flatMap((p) => p.stations), ...UTILITY_STATIONS, ...RETIRED_STATIONS].map(
     (s) => [s.id, s]
   )
 );
@@ -94,7 +98,7 @@ export const STATION_BY_ID: Record<string, StationMeta> = Object.fromEntries(
 /** Where a workflow step (ActiveDraft.step) opens on the bench. */
 export const DRAFT_STEP_STATION: Record<'idea' | 'raw-reel' | 'smart-editor' | 'publish', StationId> = {
   idea: 'ideas',
-  'raw-reel': 'raw-reel',
+  'raw-reel': 'create',
   'smart-editor': 'smart-editor',
   publish: 'publish-schedule',
 };
@@ -210,7 +214,7 @@ export function buildLedger(
       label: 'Upload',
       state: 'done',
       detail: video.file_size ? `${fmtBytes(video.file_size)} on disk` : 'On the bench',
-      station: 'raw-reel',
+      station: 'content-library',
     },
     {
       phase: 'edit',

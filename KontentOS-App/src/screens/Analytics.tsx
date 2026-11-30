@@ -413,7 +413,7 @@ export default function Analytics() {
             <Button icon="auto_awesome" variant="secondary" onClick={() => navigate('ideas')}>
               Start with an idea
             </Button>
-            <Button icon="smart_display" onClick={() => navigate('raw-reel')}>
+            <Button icon="auto_awesome" onClick={() => navigate('create')}>
               Turn a raw clip into a reel
             </Button>
           </div>

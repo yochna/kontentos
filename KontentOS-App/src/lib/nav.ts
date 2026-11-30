@@ -32,10 +32,22 @@ if (typeof window !== 'undefined') {
 }
 
 /**
+ * Uploads and Batch export were folded into Library and Magic Click. Old links still arrive here, so
+ * they are sent to where that job now lives: anything about a specific clip or idea opens Magic Click,
+ * a bare visit to Uploads opens the Library.
+ */
+export function resolveScreen(id: ScreenId, payload?: any): ScreenId {
+  if (id === 'press') return 'create';
+  if (id === 'raw-reel') return payload && (payload.videoId || payload.ideaId) ? 'create' : 'content-library';
+  return id;
+}
+
+/**
  * Dispatches a typed navigation event across the app.
  * Supports both string id and payload passing.
  */
-export function navigate(id: ScreenId, payload?: any) {
+export function navigate(requested: ScreenId, payload?: any) {
+  const id = resolveScreen(requested, payload);
   if (typeof window !== 'undefined') {
     window.dispatchEvent(
       new CustomEvent('kt:navigate', {

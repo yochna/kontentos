@@ -53,8 +53,7 @@ const RAIL_OPEN_KEY = 'kt.rail.open';
 
 /** The stations that actually work on one cut, in the order the bench does. */
 const OPEN_IN: { station: StationId; label: string; icon: string }[] = [
-  { station: 'raw-reel', label: 'Open in Upload', icon: 'smart_display' },
-  { station: 'press', label: 'Open in Export', icon: 'print' },
+  { station: 'create', label: 'Make a reel', icon: 'auto_awesome' },
   { station: 'smart-editor', label: 'Open in Editor', icon: 'content_cut' },
   { station: 'static-generator', label: 'Open in Card', icon: 'photo_size_select_actual' },
   { station: 'publish-schedule', label: 'Open in Ship', icon: 'schedule_send' },
