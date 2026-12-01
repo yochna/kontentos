@@ -920,12 +920,12 @@ Respond ONLY with pure JSON matching this exact structure:
   },
 
   /** What a Magic Click prompt will do, before anything renders. */
-  async understandPrompt(prompt: string): Promise<{ changes: string[]; engine: string }> {
+  async understandPrompt(prompt: string, quick = false): Promise<{ changes: string[]; engine: string }> {
     const d = await json<{ data: { changes: string[]; engine: string } }>(
       await fetch('/api/press/understand', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ prompt }),
+        body: JSON.stringify({ prompt, quick }),
       }),
     );
     return d.data;

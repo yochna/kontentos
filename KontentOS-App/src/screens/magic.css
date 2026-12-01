@@ -319,7 +319,6 @@
 .mc-edits li { display: inline-flex; align-items: center; gap: 6px; height: 26px; padding: 0 10px; border-radius: 999px; font-size: 12.5px; color: var(--tag-green); background: var(--tag-green-bg); }
 
 /* Direct the edit: prompt box and pro prompt library */
-.mc-direct { margin-top: 56px; }
 .mc-optional { margin-left: 8px; padding: 2px 8px; border-radius: 999px; font-size: 11.5px; font-weight: 500; vertical-align: middle; color: var(--ink-dim); border: 1px solid var(--line-strong); }
 .mc-prompt { border: 1px solid var(--line-strong); border-radius: 14px; background: var(--surface-2); overflow: hidden; }
 .mc-prompt:focus-within { border-color: var(--ink-dim); }
@@ -342,3 +341,59 @@
 .mc-pcard__tags i { font-style: normal; height: 20px; padding: 0 7px; display: inline-flex; align-items: center; border-radius: 999px; font-size: 11px; color: var(--ink-muted); background: var(--surface-3); }
 .mc-pcard__use { margin-top: auto; padding-top: 10px; font-size: 12.5px; font-weight: 500; color: var(--ink); }
 .mc-pcard.is-on .mc-pcard__use { color: var(--tag-green); }
+
+/* Caption fonts, for chips and prompt cards (the same TTFs the reel burns in) */
+@font-face { font-family: 'KT Montserrat'; src: url('/fonts/reel/Montserrat_900Black.ttf') format('truetype'); font-display: swap; }
+@font-face { font-family: 'KT Anton'; src: url('/fonts/reel/Anton-Regular.ttf') format('truetype'); font-display: swap; }
+@font-face { font-family: 'KT Bebas'; src: url('/fonts/reel/BebasNeue-Regular.ttf') format('truetype'); font-display: swap; }
+@font-face { font-family: 'KT Bangers'; src: url('/fonts/reel/Bangers-Regular.ttf') format('truetype'); font-display: swap; }
+@font-face { font-family: 'KT Marker'; src: url('/fonts/reel/PermanentMarker-Regular.ttf') format('truetype'); font-display: swap; }
+@font-face { font-family: 'KT Poppins'; src: url('/fonts/reel/Poppins-ExtraBold.ttf') format('truetype'); font-display: swap; }
+@font-face { font-family: 'KT Inter'; src: url('/fonts/reel/Inter_800ExtraBold.ttf') format('truetype'); font-display: swap; }
+@font-face { font-family: 'KT DMSerif'; src: url('/fonts/reel/DMSerifDisplay-Regular.ttf') format('truetype'); font-display: swap; }
+@font-face { font-family: 'KT Playfair'; src: url('/fonts/reel/PlayfairDisplay_700Bold_Italic.ttf') format('truetype'); font-display: swap; }
+.kt-montserrat { font-family: 'KT Montserrat', sans-serif; }
+.kt-anton { font-family: 'KT Anton', sans-serif; letter-spacing: .02em; }
+.kt-bebas { font-family: 'KT Bebas', sans-serif; letter-spacing: .04em; font-size: 15px !important; }
+.kt-bangers { font-family: 'KT Bangers', sans-serif; letter-spacing: .04em; font-size: 14.5px !important; }
+.kt-marker { font-family: 'KT Marker', cursive; }
+.kt-poppins { font-family: 'KT Poppins', sans-serif; }
+.kt-inter { font-family: 'KT Inter', sans-serif; }
+.kt-dmserif { font-family: 'KT DMSerif', serif; font-size: 14.5px !important; }
+.kt-playfair { font-family: 'KT Playfair', serif; font-style: italic; }
+
+/* Direct the edit, inside the hero */
+.mc-direct-open { display: inline-flex; align-items: center; gap: 10px; margin-top: 14px; height: 40px; padding: 0 14px 0 16px; border-radius: 999px; font-size: 13.5px; color: var(--ink-muted); background: var(--surface-2); border: 1px solid var(--line); }
+.mc-direct-open:hover { color: var(--ink); border-color: var(--line-strong); }
+.mc-direct-open strong { color: var(--ink); font-weight: 600; margin-right: 4px; }
+.mc-direct-open:focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; }
+.mc-composer { margin: 14px auto 0; max-width: 760px; text-align: left; border: 1px solid var(--line-strong); border-radius: 18px; background: var(--surface-2); overflow: hidden; }
+.mc-composer__head { display: flex; align-items: center; gap: 10px; padding: 10px 10px 0 16px; }
+.mc-composer__title { display: inline-flex; align-items: center; gap: 8px; margin-right: auto; font-size: 13.5px; font-weight: 600; color: var(--ink); }
+.mc-composer__x { display: grid; place-items: center; width: 30px; height: 30px; border-radius: 999px; color: var(--ink-dim); }
+.mc-composer__x:hover { color: var(--ink); background: var(--surface-3); }
+.mc-composer .mc-prompt__box { min-height: 84px; padding: 12px 16px 6px; font-size: 14px; }
+.mc-composer__read { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; min-height: 40px; padding: 6px 12px 10px 16px; font-size: 12.5px; }
+.mc-composer__read .is-dim { color: var(--ink-dim); margin-right: 2px; }
+.mc-composer__read i { font-style: normal; height: 24px; padding: 0 9px; display: inline-flex; align-items: center; border-radius: 999px; font-size: 12px; color: var(--tag-violet); background: var(--tag-violet-bg); animation: mc-chip-in .25s ease both; }
+.mc-composer__clear { margin-left: auto; height: 26px; padding: 0 10px; border-radius: 999px; font-size: 12px; color: var(--ink-dim); }
+.mc-composer__clear:hover { color: var(--ink); background: var(--surface-3); }
+@keyframes mc-chip-in { from { opacity: 0; transform: translateY(3px); } to { opacity: 1; transform: none; } }
+.mc-builder { border-top: 1px solid var(--line); }
+.mc-builder__groups { display: flex; gap: 4px; padding: 10px 12px 0; overflow-x: auto; scrollbar-width: none; }
+.mc-builder__groups::-webkit-scrollbar { display: none; }
+.mc-builder__groups button { flex: none; display: inline-flex; align-items: center; gap: 6px; height: 30px; padding: 0 11px; border-radius: 999px; font-size: 12.5px; color: var(--ink-muted); }
+.mc-builder__groups button:hover { color: var(--ink); background: var(--surface-3); }
+.mc-builder__groups button.is-on { color: var(--ink); background: var(--surface-3); font-weight: 500; }
+.mc-builder__groups b { min-width: 16px; height: 16px; padding: 0 4px; display: inline-grid; place-items: center; border-radius: 999px; font-size: 10.5px; font-weight: 600; color: var(--on-primary); background: var(--primary); }
+.mc-builder__chips { display: flex; flex-wrap: wrap; gap: 8px; padding: 12px 16px 16px; }
+.mc-bchip { display: inline-flex; align-items: center; gap: 5px; height: 34px; padding: 0 14px; border-radius: 999px; font-size: 13.5px; color: var(--ink); background: var(--surface); border: 1px solid var(--line-strong); transition: background .12s, border-color .12s, transform .12s; }
+.mc-bchip:hover { border-color: var(--ink-dim); }
+.mc-bchip:active { transform: scale(.97); }
+.mc-bchip.is-on { color: var(--on-primary); background: var(--primary); border-color: var(--primary); }
+.mc-bchip:focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; }
+.mc-composer .mc-library { margin: 0; padding: 12px 16px 16px; border-top: 1px solid var(--line); grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); max-height: 380px; overflow-y: auto; }
+.mc-composer .mc-pcard { background: var(--surface); min-height: 0; }
+.mc-pcard__sample { position: absolute; top: 12px; right: 14px; font-size: 20px; line-height: 1; color: var(--ink-dim); }
+.mc-composer .mc-pcard strong { padding-right: 34px; }
+.mc-builder__groups { flex-wrap: wrap; overflow: visible; }
