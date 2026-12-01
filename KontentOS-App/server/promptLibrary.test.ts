@@ -72,3 +72,23 @@ describe('base look from a prompt', () => {
     expect(lookForPrompt('bigger captions')).toBe('hook');
   });
 });
+
+import { FILTERS } from './reelComposer.js';
+import { FILTER_LIST } from '../src/lib/filters.js';
+
+describe('filters', () => {
+  it('client and server list the same filters', () => {
+    expect(FILTER_LIST).toEqual(FILTERS);
+  });
+  for (const f of FILTERS) {
+    it(`“${f.name} filter” picks ${f.id}`, () => {
+      expect(parseInstruction(`${f.name} filter`).grade).toBe(f.id);
+    });
+  }
+  it('understands everyday words for filters', () => {
+    expect(parseInstruction('make it moody').grade).toBe('moody');
+    expect(parseInstruction('golden hour look').grade).toBe('golden');
+    expect(parseInstruction('teal and orange colours').grade).toBe('tealorange');
+    expect(parseInstruction('analog film look').grade).toBe('film');
+  });
+});

@@ -8,7 +8,7 @@
  */
 import { GoogleGenAI } from '@google/genai';
 import { envGeminiKey } from './geminiKey.js';
-import { CAPTION_FONTS, GRADES, REEL_FINISHES, type CaptionAnim, type CaptionFontId, type CaptionLook, type ReelFinish } from './reelComposer.js';
+import { CAPTION_FONTS, FILTERS, GRADES, REEL_FINISHES, type CaptionAnim, type CaptionFontId, type CaptionLook, type ReelFinish } from './reelComposer.js';
 
 export type ZoomLevel = 'none' | 'subtle' | 'normal' | 'strong';
 export type Pace = 'natural' | 'normal' | 'tight' | 'fast';
@@ -158,11 +158,25 @@ function parseClause(text: string): ReelTweaks {
   else if (has(/\b(upbeat|happy|fun)\b/)) { t.musicTrack = 'upbeat_creator'; t.music = true; }
   else if (has(/\b(trending|viral|hype)\b[^.]*\bmusic\b/)) { t.musicTrack = 'viral_pulse'; t.music = true; }
 
-  if (has(/\b(black and white|b&w|black & white|monochrome|grayscale|greyscale)\b/)) t.grade = 'bw';
-  else if (has(/\b(warm|warmer|golden)\b/)) t.grade = 'warm';
-  else if (has(/\b(cinematic|moody|film look|filmic)\b/)) t.grade = 'cinematic';
+  if (has(/\bnoir\b/)) t.grade = 'noir';
+  else if (has(/\bsepia\b/)) t.grade = 'sepia';
+  else if (has(/\b(black and white|b&w|black & white|monochrome|grayscale|greyscale)\b/)) t.grade = 'bw';
+  else if (has(/\bteal( and| &)? orange\b|\bteal\b/)) t.grade = 'tealorange';
+  else if (has(/\bgolden( hour)?\b|\bsunset (look|filter|tones?)\b/)) t.grade = 'golden';
+  else if (has(/\b(film (look|filter|stock)|kodak|fuji|analog(ue)?( look| filter)?)\b/)) t.grade = 'film';
+  else if (has(/\bmoody\b/)) t.grade = 'moody';
+  else if (has(/\bvintage\b|\bretro (look|filter|colou?rs?)\b/)) t.grade = 'vintage';
+  else if (has(/\bfaded\b|\bmatte (look|filter)\b|\bwashed[- ]out\b/)) t.grade = 'faded';
+  else if (has(/\bpastel\b|\bsoft colou?rs\b/)) t.grade = 'pastel';
+  else if (has(/\bneon\b/)) t.grade = 'neon';
+  else if (has(/\bcool(er)? (tones?|filter|look|colou?rs?)\b|\bblue tones?\b|\bcold (look|filter|tones?)\b/)) t.grade = 'cool';
+  else if (has(/\bcrisp\b|\bclarendon\b/)) t.grade = 'crisp';
+  else if (has(/\b(warm|warmer)\b/)) t.grade = 'warm';
+  else if (has(/\b(cinematic|filmic)\b/)) t.grade = 'cinematic';
   else if (has(/\b(vibrant|saturated|colou?rful|poppy)\b|\bpop of colou?r\b/)) t.grade = 'viral';
-  else if (has(/\b(no filter|natural colou?rs?|original colou?rs?)\b/)) t.grade = 'none';
+  else if (has(/\bbold (filter|look|grade)\b/)) t.grade = 'bold';
+  else if (has(/\bclean (filter|look|grade)\b/)) t.grade = 'clean';
+  else if (has(/\b(no filter|natural colou?rs?|original colou?rs?|original (filter|look))\b/)) t.grade = 'none';
 
   if (has(/\b(no|remove|without)\b[^.]*\b(flash|flashes|transitions?)\b/)) t.flashCuts = false;
   else if (has(/\b(add|more|with)\b[^.]*\b(flash|flashes|transitions?)\b/)) t.flashCuts = true;
@@ -252,7 +266,7 @@ musicTrack: "viral_pulse" | "upbeat_creator" | "lofi_chill" | "cinematic_ambient
 musicLevel: "low" | "normal" | "high"
 hook: string (the on-screen title; "" removes it)
 accent: "#RRGGBB" (highlight colour)
-grade: "bold" | "viral" | "clean" | "cinematic" | "documentary" | "warm" | "bw" | "none"
+grade: ${Object.keys(GRADES).map((g) => `"${g}"`).join(' | ')} (colour filter: tealorange = teal & orange, golden = golden hour, film = analog film stock, noir = high-contrast black and white, viral = vibrant)
 flashCuts, progressBar, shake, sfx: boolean
 font: ${Object.keys(CAPTION_FONTS).map((f) => `"${f}"`).join(' | ')} (anton/bebas = tall condensed, bangers = comic, marker = handwritten, poppins = rounded bold, dmserif/playfair = elegant serif)
 animation: "pop" | "bounce" | "typewriter" | "fade" | "slide" | "none" (how caption words appear)
@@ -311,7 +325,7 @@ export function describeTweaks(t: ReelTweaks): string[] {
   if (t.musicLevel) out.push(t.musicLevel === 'high' ? 'Louder music' : t.musicLevel === 'low' ? 'Quieter music' : 'Normal music level');
   if (t.hook !== undefined) out.push(t.hook ? `Hook: “${t.hook}”` : 'No hook title');
   if (t.accent) out.push(`Highlight ${t.accent}`);
-  if (t.grade) out.push(t.grade === 'bw' ? 'Black and white' : t.grade === 'none' ? 'Original colours' : `${t.grade} grade`);
+  if (t.grade) out.push(`${FILTERS.find((f) => f.id === t.grade)?.name ?? t.grade} filter`);
   if (t.flashCuts !== undefined) out.push(t.flashCuts ? 'Flash transitions' : 'No flashes');
   if (t.progressBar !== undefined) out.push(t.progressBar ? 'Progress bar' : 'No progress bar');
   if (t.shake !== undefined) out.push(t.shake ? 'Impact shakes' : 'No shakes');

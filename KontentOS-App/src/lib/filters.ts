@@ -1,0 +1,22 @@
+/** Colour filters a reel can be graded with. Mirrors FILTERS in server/reelComposer.ts (a test keeps them equal). */
+export const FILTER_LIST: { id: string; name: string }[] = [
+  { id: 'none', name: 'Original' },
+  { id: 'clean', name: 'Clean' },
+  { id: 'bold', name: 'Bold' },
+  { id: 'viral', name: 'Vibrant' },
+  { id: 'crisp', name: 'Crisp' },
+  { id: 'warm', name: 'Warm' },
+  { id: 'golden', name: 'Golden Hour' },
+  { id: 'cool', name: 'Cool' },
+  { id: 'tealorange', name: 'Teal & Orange' },
+  { id: 'cinematic', name: 'Cinematic' },
+  { id: 'moody', name: 'Moody' },
+  { id: 'film', name: 'Film' },
+  { id: 'vintage', name: 'Vintage' },
+  { id: 'faded', name: 'Faded' },
+  { id: 'pastel', name: 'Pastel' },
+  { id: 'neon', name: 'Neon' },
+  { id: 'sepia', name: 'Sepia' },
+  { id: 'bw', name: 'Black & White' },
+  { id: 'noir', name: 'Noir' },
+];
