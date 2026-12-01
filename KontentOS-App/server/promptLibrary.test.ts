@@ -25,3 +25,38 @@ describe('prompt library', () => {
     expect(by.handwritten).toMatchObject({ font: 'marker', captionPosition: 'top', animation: 'typewriter', accent: '#FF4FA3' });
   });
 });
+
+import { BUILDER, addPhrase, hasPhrase, toggleChip } from '../src/lib/promptBuilder.js';
+
+describe('prompt builder', () => {
+  for (const group of BUILDER) {
+    for (const chip of group.chips) {
+      it(`“${chip.phrase}” maps to an edit`, () => {
+        expect(describeTweaks(parseInstruction(chip.phrase)).length, chip.phrase).toBeGreaterThan(0);
+      });
+    }
+  }
+
+  it('adds, swaps and removes chips', () => {
+    const font = BUILDER.find((g) => g.id === 'font')!;
+    const anton = font.chips.find((c) => c.label === 'Anton')!;
+    const bebas = font.chips.find((c) => c.label === 'Bebas')!;
+    let p = toggleChip('Fast pace', font, anton);
+    expect(p).toBe('Fast pace. Anton font.');
+    p = toggleChip(p, font, bebas);
+    expect(p).toBe('Fast pace. Bebas font.');
+    expect(hasPhrase(p, 'Anton font')).toBe(false);
+    p = toggleChip(p, font, bebas);
+    expect(p).toBe('Fast pace.');
+    expect(addPhrase('', 'Vignette')).toBe('Vignette.');
+  });
+
+  it('builds a full edit from chips', () => {
+    let p = '';
+    for (const [g, label] of [['pace', 'Fast'], ['font', 'Bangers'], ['anim', 'Bounce'], ['words', '1 word'], ['cuts', 'Glitch'], ['fx', 'Film grain'], ['music', 'Hype']] as const) {
+      const group = BUILDER.find((x) => x.id === g)!;
+      p = toggleChip(p, group, group.chips.find((c) => c.label === label)!);
+    }
+    expect(parseInstruction(p)).toMatchObject({ pace: 'fast', font: 'bangers', animation: 'bounce', wordsPerLine: 1, transition: 'glitch', grain: true, musicTrack: 'viral_pulse' });
+  });
+});

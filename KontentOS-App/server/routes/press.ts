@@ -10,7 +10,7 @@ import { hasCutEngine } from '../mediaCut.js';
 import { newMagicRenderId, renderMagicTimeline, sanitizeMagicProject } from '../magicRender.js';
 import { composeReel, probeSource, type EditReport } from '../reelComposer.js';
 import { locateSubject } from '../subjectFrame.js';
-import { cleanTweaks, describeTweaks, understandInstruction } from '../reelTweaks.js';
+import { cleanTweaks, describeTweaks, parseInstruction, understandInstruction } from '../reelTweaks.js';
 import { directPressEdit } from '../pressDirector.js';
 import { pressDirectorWords, type PressDirectorObservation } from '../../src/lib/pressDirector.js';
 import { buildRepurposeJob, findMoments, scoreMoment, type Moment, type TranscriptSegment } from '../repurposeEngine.js';
@@ -950,11 +950,16 @@ router.post('/:id/remix', remixLimiter, async (req, res) => {
 });
 
 // Preview what a prompt will do before the reel is made.
-router.post('/understand', remixLimiter, async (req, res) => {
+// Live read-back while typing uses the phrase parser only, so it is instant and costs nothing.
+const understandLimiter = rateLimit({ windowMs: 15 * 60 * 1000, limit: 400, standardHeaders: true, legacyHeaders: false });
+
+router.post('/understand', understandLimiter, async (req, res) => {
   try {
     const prompt = text(req.body?.prompt, 1500);
     if (!prompt) return res.status(400).json({ error: 'Write what you want the edit to do.' });
-    const understood = await understandInstruction(prompt);
+    const understood = req.body?.quick === true
+      ? { tweaks: parseInstruction(prompt), engine: 'local' as const }
+      : await understandInstruction(prompt);
     res.json({ success: true, data: { tweaks: understood.tweaks, changes: describeTweaks(understood.tweaks), engine: understood.engine } });
   } catch (err: any) {
     res.status(500).json({ error: safeMessage(err, 'The prompt could not be read.') });
