@@ -93,7 +93,35 @@ export interface ReelFinish {
   shake?: boolean;
   /** Pop sound on emphasised words. */
   emphasisSfx?: boolean;
+  /** Caption typeface (also the boxed hook title). */
+  captionFont?: CaptionFontId;
+  /** How caption words come on screen. */
+  captionAnim?: CaptionAnim;
+  /** Resting colour of caption words. */
+  captionColor?: string;
+  /** Film grain over the picture. */
+  grain?: boolean;
+  /** Darkened corners. */
+  vignette?: boolean;
+  /** Cinematic black bars. */
+  letterbox?: boolean;
+  /** RGB-split glitch on cuts. */
+  glitchCuts?: boolean;
 }
+
+export const CAPTION_FONTS = {
+  montserrat: { file: 'Montserrat_900Black.ttf', family: 'Montserrat Black', label: 'Montserrat Black', scale: 1 },
+  inter: { file: 'Inter_800ExtraBold.ttf', family: 'Inter ExtraBold', label: 'Inter', scale: 1 },
+  playfair: { file: 'PlayfairDisplay_700Bold_Italic.ttf', family: 'Playfair Display Bold Italic', label: 'Playfair italic', scale: 1 },
+  anton: { file: 'Anton-Regular.ttf', family: 'Anton', label: 'Anton', scale: 1.12 },
+  bebas: { file: 'BebasNeue-Regular.ttf', family: 'Bebas Neue', label: 'Bebas Neue', scale: 1.3 },
+  bangers: { file: 'Bangers-Regular.ttf', family: 'Bangers', label: 'Bangers (comic)', scale: 1.22 },
+  marker: { file: 'PermanentMarker-Regular.ttf', family: 'Permanent Marker', label: 'Marker (handwritten)', scale: 0.98 },
+  poppins: { file: 'Poppins-ExtraBold.ttf', family: 'Poppins ExtraBold', label: 'Poppins', scale: 0.94 },
+  dmserif: { file: 'DMSerifDisplay-Regular.ttf', family: 'DM Serif Display', label: 'DM Serif', scale: 1.08 },
+} as const;
+export type CaptionFontId = keyof typeof CAPTION_FONTS;
+export type CaptionAnim = 'pop' | 'bounce' | 'typewriter' | 'fade' | 'slide' | 'none';
 
 export const GRADES = {
   bold: 'eq=contrast=1.08:saturation=1.2:gamma=0.98,unsharp=5:5:0.55',
@@ -325,6 +353,8 @@ export interface ReelFonts {
   sans: ReelFace;
   /** Italic serif for editorial emphasis. */
   serif: ReelFace;
+  /** Every caption face, by id, for a chosen font. */
+  byId?: Partial<Record<CaptionFontId, ReelFace>>;
 }
 
 /** Width of text as libass will draw it at \\fs size. */
@@ -372,6 +402,8 @@ interface CaptionSpec {
   box: boolean;
   pop: number;
   serifEmphasis: boolean;
+  /** A chosen typeface that replaces the look's own. */
+  face?: ReelFace;
 }
 
 function captionSpec(look: CaptionLook, accent: string): CaptionSpec {
@@ -459,7 +491,7 @@ function roundedRect(width: number, height: number, radius: number): string {
 interface PlacedWord { text: string; x: number; y: number; width: number; serif: boolean; emphasis: boolean; word: ReelWord }
 
 function layoutGroup(group: ReelWord[], spec: CaptionSpec, fonts: ReelFonts, emphasisIndex: number): PlacedWord[] {
-  const face = spec.font === 'heavy' ? fonts.heavy : fonts.sans;
+  const face = spec.face ?? (spec.font === 'heavy' ? fonts.heavy : fonts.sans);
   const items = group.map((word, index) => {
     let text = word.word.replace(/^[“"'(]+|[”"')]+$/g, '');
     if (spec.uppercase) text = text.toUpperCase();
@@ -509,6 +541,10 @@ export interface CaptionsAssInput {
   hook?: string;
 }
 
+function boxHookFace(finish: ReelFinish, fonts: ReelFonts): ReelFace {
+  return (finish.captionFont && fonts.byId?.[finish.captionFont]) || fonts.heavy;
+}
+
 export function hookLines(hook: string, finish: ReelFinish, fonts: ReelFonts): { lines: string[]; size: number } {
   const clean = hook
     .replace(/[\u{1F000}-\u{1FFFF}\u{2600}-\u{27BF}\u{FE0F}]/gu, '')
@@ -519,8 +555,9 @@ export function hookLines(hook: string, finish: ReelFinish, fonts: ReelFonts): {
   const words = clean.split(' ').slice(0, 11);
   const text = words.join(' ');
   const display = finish.hook === 'box' ? text.toUpperCase() : text;
-  const size = finish.hook === 'box' ? (display.length > 40 ? 84 : 96) : 104;
-  const hookFace = finish.hook === 'box' ? fonts.heavy : fonts.serif;
+  const fontScale = finish.hook === 'box' && finish.captionFont ? CAPTION_FONTS[finish.captionFont].scale : 1;
+  const size = Math.round((finish.hook === 'box' ? (display.length > 40 ? 84 : 96) : 104) * fontScale);
+  const hookFace = finish.hook === 'box' ? boxHookFace(finish, fonts) : fonts.serif;
   const maxWidth = 900;
   const lines: string[] = [];
   let line = '';
@@ -558,17 +595,31 @@ export function emphasisTimes(words: ReelWord[], finish: ReelFinish): number[] {
   return [...picks.entries()].map(([g, w]) => groups[g][w].start).sort((a, b) => a - b);
 }
 
+function captionEntrance(anim: CaptionAnim): string {
+  switch (anim) {
+    case 'pop': return '\\fscx82\\fscy82\\t(0,110,\\fscx100\\fscy100)';
+    case 'bounce': return '\\fscx55\\fscy55\\t(0,100,\\fscx120\\fscy120)\\t(100,180,\\fscx92\\fscy92)\\t(180,240,\\fscx100\\fscy100)';
+    case 'slide': return '\\alpha&HFF&\\t(0,180,\\alpha&H00&)';
+    case 'fade': return '\\alpha&HFF&\\t(0,140,\\alpha&H00&)';
+    default: return '';
+  }
+}
+
 export function buildCaptionsAss(input: CaptionsAssInput): string {
   const { finish, fonts, duration } = input;
   const base = captionSpec(finish.captions, hex6(input.accent, '#FFD43B'));
   const spec: CaptionSpec = {
     ...base,
-    size: Math.round(base.size * clamp(finish.captionScale ?? 1, 0.7, 1.4)),
+    size: Math.round(base.size * clamp(finish.captionScale ?? 1, 0.7, 1.4) * (finish.captionFont ? CAPTION_FONTS[finish.captionFont].scale : 1)),
     centerY: finish.captionPosition === 'top' ? 0.35 : finish.captionPosition === 'middle' ? 0.5 : finish.captionPosition === 'bottom' ? 0.72 : base.centerY,
     uppercase: finish.uppercase ?? base.uppercase,
     lowercase: finish.uppercase === undefined ? base.lowercase : false,
+    base: finish.captionColor ? hex6(finish.captionColor, base.base) : base.base,
+    face: finish.captionFont ? fonts.byId?.[finish.captionFont] : undefined,
   };
-  const face = spec.font === 'heavy' ? fonts.heavy : fonts.sans;
+  if (spec.face && finish.captionFont !== 'playfair' && finish.captionFont !== 'dmserif') spec.serifEmphasis = false;
+  const face = spec.face ?? (spec.font === 'heavy' ? fonts.heavy : fonts.sans);
+  const anim: CaptionAnim = finish.captionAnim ?? (spec.pop > 1 ? 'pop' : 'fade');
   const events: string[] = [];
   const push = (layer: number, start: number, end: number, style: string, tags: string, text: string) => {
     const from = clamp(start, 0, duration);
@@ -587,11 +638,11 @@ export function buildCaptionsAss(input: CaptionsAssInput): string {
       const y = Math.round(top + index * lineHeight);
       const delay = index * 70;
       if (finish.hook === 'box') {
-        const width = assTextWidth(line, size, fonts.heavy) + size * 0.7;
+        const width = assTextWidth(line, size, boxHookFace(finish, fonts)) + size * 0.7;
         const height = size * 1.12;
         const anim = `\\fscx70\\fscy70\\t(${delay},${delay + 160},\\fscx104\\fscy104)\\t(${delay + 160},${delay + 240},\\fscx100\\fscy100)\\fad(0,160)`;
         push(5, 0.05, hookEnd, 'Hook', `\\an5\\pos(${REEL_WIDTH / 2},${y})\\p1\\bord0\\shad0\\1c&HFFFFFF&${anim}`, roundedRect(width, height, size * 0.28));
-        push(6, 0.05, hookEnd, 'Hook', `\\an5\\pos(${REEL_WIDTH / 2},${y})\\fs${size}\\1c&H0F0B0B&\\bord0\\shad0${anim}`, assEscape(line));
+        push(6, 0.05, hookEnd, 'Hook', `\\an5\\pos(${REEL_WIDTH / 2},${y})\\fn${boxHookFace(finish, fonts).family}\\fs${size}\\1c&H0F0B0B&\\bord0\\shad0${anim}`, assEscape(line));
       } else {
         const anim = `\\alpha&HFF&\\t(${delay},${delay + 260},\\alpha&H00&)\\fad(0,240)`;
         push(6, 0.1, hookEnd + 0.3, 'HookSerif', `\\an5\\pos(${REEL_WIDTH / 2},${y})\\fs${size}${anim}`, assEscape(line));
@@ -609,9 +660,7 @@ export function buildCaptionsAss(input: CaptionsAssInput): string {
     if (end - start < 0.05) return;
     const emphasisIndex = emphasis.get(groupIndex) ?? -1;
     const placed = layoutGroup(group, spec, fonts, emphasisIndex);
-    const entrance = spec.pop > 1
-      ? '\\fscx82\\fscy82\\t(0,110,\\fscx100\\fscy100)'
-      : '\\alpha&HFF&\\t(0,140,\\alpha&H00&)';
+    const entrance = captionEntrance(anim);
 
     placed.forEach((item) => {
       const fontTag = item.serif
@@ -624,12 +673,23 @@ export function buildCaptionsAss(input: CaptionsAssInput): string {
       const hasActive = spec.active !== null && wordEnd > wordStart;
       // Before the word is spoken.
       const firstEnd = hasActive ? wordStart : end;
-      // Each group rises into place as it appears.
-      const rise = `\\an5\\move(${item.x},${item.y + Math.round(spec.size * 0.28)},${item.x},${item.y},0,150)`;
-      push(1, start, firstEnd, 'Cap', `${rise}${fontTag}\\1c${assColour(restColour)}${entrance}`, assEscape(item.text));
+      // Each group rises (or slides) into place as it appears.
+      const rise = anim === 'slide'
+        ? `\\an5\\move(${item.x - Math.round(spec.size * 0.6)},${item.y},${item.x},${item.y},0,180)`
+        : anim === 'bounce'
+          ? `\\an5\\move(${item.x},${item.y + Math.round(spec.size * 0.5)},${item.x},${item.y},0,170)`
+          : anim === 'pop'
+            ? `\\an5\\move(${item.x},${item.y + Math.round(spec.size * 0.28)},${item.x},${item.y},0,150)`
+            : pos;
+      if (anim === 'typewriter') {
+        // Words appear one at a time, as they are said, and stay.
+        if (!hasActive) push(1, wordStart, end, 'Cap', `${pos}${fontTag}\\1c${assColour(restColour)}\\fscx70\\fscy70\\t(0,90,\\fscx100\\fscy100)`, assEscape(item.text));
+      } else {
+        push(1, start, firstEnd, 'Cap', `${rise}${fontTag}\\1c${assColour(restColour)}${entrance}`, assEscape(item.text));
+      }
       if (!hasActive) return;
       // While it is spoken.
-      const popTags = spec.pop > 1
+      const popTags = spec.pop > 1 && anim !== 'none'
         ? `\\fscx100\\fscy100\\t(0,80,\\fscx${Math.round(spec.pop * 100 + 4)}\\fscy${Math.round(spec.pop * 100 + 4)})\\t(80,160,\\fscx${Math.round(spec.pop * 100)}\\fscy${Math.round(spec.pop * 100)})`
         : '';
       if (spec.box) {
@@ -690,6 +750,8 @@ export interface GraphInput {
   whooshes: number[];
   /** Output-time flash cuts. */
   flashes: number[];
+  /** Output-time RGB-split glitch hits. */
+  glitches?: number[];
   /** Output-time camera-shake hits (emphasised words). */
   shakes?: number[];
   /** Output-time pop sounds and the input that carries the pop. */
@@ -790,6 +852,17 @@ export function buildFilterGraph(input: GraphInput): ReelGraph {
     );
   }
   finishing.push(finish.grade);
+  if (finish.vignette) finishing.push('vignette=angle=PI/4.6');
+  if (finish.grain) finishing.push('noise=alls=10:allf=t');
+  if (input.glitches?.length) {
+    const on = input.glitches.map((t) => `between(t,${t3(t)},${t3(t + 4 * FRAME)})`).join('+');
+    const shift = Math.max(6, Math.round(W / 70));
+    finishing.push(`rgbashift=rh=-${shift}:bh=${shift}:gv=${Math.round(shift / 2)}:enable='${on}'`);
+  }
+  if (finish.letterbox) {
+    const bar = even(H * 0.085);
+    finishing.push(`drawbox=x=0:y=0:w=iw:h=${bar}:color=black:t=fill`, `drawbox=x=0:y=ih-${bar}:w=iw:h=${bar}:color=black:t=fill`);
+  }
   if (input.flashes.length) {
     finishing.push(`drawbox=x=0:y=0:w=iw:h=ih:color=white@0.55:t=fill:enable='${input.flashes.map((t) => `between(t,${t3(t)},${t3(t + 2 * FRAME)})`).join('+')}'`);
   }
@@ -962,10 +1035,15 @@ async function loadFonts(): Promise<ReelFonts> {
       return { family, metrics: null, emScale: 0.82 };
     }
   };
+  const byId: Partial<Record<CaptionFontId, ReelFace>> = {};
+  for (const [id, font] of Object.entries(CAPTION_FONTS) as [CaptionFontId, (typeof CAPTION_FONTS)[CaptionFontId]][]) {
+    byId[id] = await read(font.file, font.family);
+  }
   return {
-    heavy: await read(FONT_FILES.heavy, 'Montserrat Black'),
-    sans: await read(FONT_FILES.sans, 'Inter ExtraBold'),
-    serif: await read(FONT_FILES.serif, 'Playfair Display Bold Italic'),
+    heavy: byId.montserrat!,
+    sans: byId.inter!,
+    serif: byId.playfair!,
+    byId,
   };
 }
 
@@ -1037,7 +1115,8 @@ export async function composeReel(input: ComposeReelInput): Promise<ComposeReelR
   const shots = planShots(keep, words, finish);
   const cuts = shots.slice(1).map((shot) => shot.start);
   const flashes = finish.flashCuts ? cuts.filter((_, i) => i % 3 === 1) : [];
-  const whooshes = [...(finish.hook === 'box' && hook ? [0.12] : []), ...flashes];
+  const glitches = finish.glitchCuts ? cuts.filter((_, i) => i % 3 === 0) : [];
+  const whooshes = [...(finish.hook === 'box' && hook ? [0.12] : []), ...flashes, ...glitches].sort((x, y) => x - y);
   const accents = emphasisTimes(words, finish).filter((t) => t > 0.4 && t < duration - 0.3).slice(0, 10);
   const shakes = finish.shake ? accents : [];
   const pops = finish.emphasisSfx ? accents : [];
@@ -1049,7 +1128,7 @@ export async function composeReel(input: ComposeReelInput): Promise<ComposeReelR
   let started = false;
   try {
     await fs.promises.mkdir(path.join(tempDir, 'fonts'));
-    for (const file of Object.values(FONT_FILES)) {
+    for (const file of new Set([...Object.values(FONT_FILES), ...Object.values(CAPTION_FONTS).map((f) => f.file)])) {
       await fs.promises.copyFile(path.join(FONT_DIR, file), path.join(tempDir, 'fonts', file)).catch(() => undefined);
     }
     const ass = buildCaptionsAss({ words, duration, finish, accent, fonts, hook });
@@ -1077,7 +1156,7 @@ export async function composeReel(input: ComposeReelInput): Promise<ComposeReelR
       popInput = nextInput++;
     }
     const graph = buildFilterGraph({
-      keep, shots, finish, accent, duration, source, musicInput, sfxInput, whooshes, flashes,
+      keep, shots, finish, accent, duration, source, musicInput, sfxInput, whooshes, flashes, glitches,
       shakes, pops, popInput, subjectX,
       captionsFile: 'captions.ass', size,
     });

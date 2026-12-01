@@ -266,6 +266,19 @@ router.post('/', startPressLimiter, async (req, res) => {
       console.error('[press] the writing stopped mid-sentence:', err);
     });
 
+    // A creator's prompt: the edit they described becomes the reel's starting tweaks.
+    const prompt = text(body.prompt, 1500);
+    let promptChanges: string[] = [];
+    if (prompt) {
+      const understood = await understandInstruction(prompt);
+      promptChanges = describeTweaks(understood.tweaks);
+      if (promptChanges.length) {
+        await store.patchJob(req.userId, job.id, {
+          remix: { tweaks: understood.tweaks as Record<string, unknown>, edits: [{ instruction: prompt, changes: promptChanges, at: new Date().toISOString() }] },
+        });
+      }
+    }
+
     // Magic Click: the server composes the reel itself, so one click is the whole job.
     if (body.auto === true) {
       const started = await startComposedRender(req.userId, job.id, {
@@ -277,10 +290,10 @@ router.post('/', startPressLimiter, async (req, res) => {
         const failed = await store.patchJob(req.userId, job.id, { steps: [{ id: 'reel', state: 'failed', detail: started.error }] });
         return res.json({ success: true, data: failed ?? job });
       }
-      return res.json({ success: true, data: started.job ?? job });
+      return res.json({ success: true, data: started.job ?? job, changes: promptChanges });
     }
 
-    res.json({ success: true, data: job });
+    res.json({ success: true, data: job, changes: promptChanges });
   } catch (err: any) {
     res.status(500).json({ error: safeMessage(err, 'Failed to start the press.') });
   }
@@ -933,6 +946,18 @@ router.post('/:id/remix', remixLimiter, async (req, res) => {
     res.status(202).json({ success: true, data: started.job, changes, engine });
   } catch (err: any) {
     res.status(500).json({ error: safeMessage(err, 'The edit could not be applied.') });
+  }
+});
+
+// Preview what a prompt will do before the reel is made.
+router.post('/understand', remixLimiter, async (req, res) => {
+  try {
+    const prompt = text(req.body?.prompt, 1500);
+    if (!prompt) return res.status(400).json({ error: 'Write what you want the edit to do.' });
+    const understood = await understandInstruction(prompt);
+    res.json({ success: true, data: { tweaks: understood.tweaks, changes: describeTweaks(understood.tweaks), engine: understood.engine } });
+  } catch (err: any) {
+    res.status(500).json({ error: safeMessage(err, 'The prompt could not be read.') });
   }
 });
 

@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { PROMPT_LIBRARY } from '@/lib/promptLibrary';
 import type React from 'react';
 import { Icon } from '@/lib/icons';
 import { api } from '@/lib/api';
@@ -93,6 +94,10 @@ export default function MagicCreate() {
   const [music, setMusic] = useState(true);
   const [length, setLength] = useState<'full' | 'best'>('full');
   const [cleanup, setCleanup] = useState(true);
+  const [prompt, setPrompt] = useState('');
+  const [promptRead, setPromptRead] = useState<null | { text: string; changes: string[] }>(null);
+  const [reading, setReading] = useState(false);
+  const promptRef = useRef<HTMLTextAreaElement>(null);
   const [phase, setPhase] = useState<Phase>({ kind: 'pick' });
   const [job, setJob] = useState<PressJob | null>(null);
   const [script, setScript] = useState('');
@@ -226,14 +231,28 @@ export default function MagicCreate() {
   const press = useCallback(async (video: Video) => {
     setPhase({ kind: 'working', stage: 'moment', detail: length === 'full' ? 'Reading the whole take for retakes and fillers' : 'Finding the best 20–60 seconds' });
     try {
-      const started = await api.startPress({ videoId: video.id, style: look, auto: true, music, accent, length, cleanup });
+      const started = await api.startPress({ videoId: video.id, style: look, auto: true, music, accent, length, cleanup, prompt: prompt.trim() || undefined });
       setJob(started);
       selectCut(video.id);
       poll(started.id);
     } catch (err) {
       setPhase({ kind: 'failed', message: err instanceof Error ? err.message : 'Magic Click could not start.' });
     }
-  }, [look, music, accent, length, cleanup, poll]);
+  }, [look, music, accent, length, cleanup, prompt, poll]);
+
+  const checkPrompt = async () => {
+    const text = prompt.trim();
+    if (!text) return;
+    setReading(true);
+    try {
+      const read = await api.understandPrompt(text);
+      setPromptRead({ text: prompt, changes: read.changes });
+    } catch (err) {
+      notify.bad(err instanceof Error ? err.message : 'The prompt could not be read.');
+    } finally {
+      setReading(false);
+    }
+  };
 
   const ensureWords = useCallback(async (video: Video): Promise<boolean> => {
     const existing = await api.getSubtitles(video.id).catch(() => null);
@@ -509,6 +528,61 @@ export default function MagicCreate() {
             </div>
           </section>
 
+          <section className="mc-direct" aria-labelledby="mc-direct-title">
+            <div className="mc-looks-head">
+              <div>
+                <h2 id="mc-direct-title">Direct the edit <span className="mc-optional">Optional</span></h2>
+                <p>Describe the cuts, captions, font, animation, effects and music you want. Or start from a pro prompt below.</p>
+              </div>
+            </div>
+            <div className="mc-prompt">
+              <textarea
+                ref={promptRef}
+                className="mc-prompt__box"
+                rows={4}
+                maxLength={1500}
+                value={prompt}
+                onChange={(e) => { setPrompt(e.target.value); setPromptRead(null); }}
+                placeholder="e.g. Fast pace, remove the ums. Bangers comic font, one word at a time, bounce animation, yellow highlight. Strong zooms, glitch transitions, film grain, hype music."
+              />
+              <div className="mc-prompt__bar">
+                <span className="mc-prompt__count">{prompt.length}/1500</span>
+                {prompt && <button type="button" className="mc-btn mc-btn-ghost mc-btn-sm" onClick={() => { setPrompt(''); setPromptRead(null); }}>Clear</button>}
+                <button type="button" className="mc-btn mc-btn-ghost mc-btn-sm" onClick={checkPrompt} disabled={!prompt.trim() || reading}>
+                  <Icon name="auto_awesome" size={15} fill={1} /> {reading ? 'Reading…' : 'Check prompt'}
+                </button>
+              </div>
+              {promptRead && promptRead.text === prompt && (
+                <div className="mc-prompt__read">
+                  {promptRead.changes.length ? (
+                    <>
+                      <span>The edit will use</span>
+                      <ul>{promptRead.changes.map((c) => <li key={c}>{c}</li>)}</ul>
+                    </>
+                  ) : (
+                    <span>Nothing in that prompt maps to an edit yet. Try naming a font, an animation, an effect or a pace.</span>
+                  )}
+                </div>
+              )}
+            </div>
+            <div className="mc-library" role="list" aria-label="Pro prompts">
+              {PROMPT_LIBRARY.map((item) => (
+                <button
+                  type="button"
+                  role="listitem"
+                  key={item.id}
+                  className={`mc-pcard ${prompt === item.prompt ? 'is-on' : ''}`}
+                  onClick={() => { setPrompt(item.prompt); setPromptRead(null); promptRef.current?.focus(); }}
+                >
+                  <strong>{item.name}</strong>
+                  <span className="mc-pcard__for">{item.for}</span>
+                  <span className="mc-pcard__tags">{item.tags.map((t) => <i key={t}>{t}</i>)}</span>
+                  <span className="mc-pcard__use">{prompt === item.prompt ? 'In use' : 'Use prompt'}</span>
+                </button>
+              ))}
+            </div>
+          </section>
+
           <div className="mc-float" role="region" aria-label="Generate" data-tour="press-go">
             <span className="mc-float__item">
               <Icon name={ready ? 'movie' : 'upload'} size={17} />
@@ -517,7 +591,7 @@ export default function MagicCreate() {
             <span className="mc-float__sep" aria-hidden />
             <span className="mc-float__item">
               <Icon name="style" size={17} />
-              <span>{lookCard?.name}{music ? ' + music' : ''}</span>
+              <span>{lookCard?.name}{music ? ' + music' : ''}{prompt.trim() ? ' + your prompt' : ''}</span>
             </span>
             <button type="button" className="mc-btn mc-btn-magic" onClick={ready ? go : () => inputRef.current?.click()}>
               {ready ? 'Generate reel' : 'Upload a clip'}
@@ -840,6 +914,14 @@ const EDIT_SUGGESTIONS: { label: string; instruction: string }[] = [
   { label: 'Lo-fi music', instruction: 'lofi music' },
   { label: 'No music', instruction: 'no music' },
   { label: 'More impact', instruction: 'add shake and sound effects and flash transitions' },
+  { label: 'Bouncy captions', instruction: 'bounce animation' },
+  { label: 'Word by word', instruction: 'typewriter captions word by word' },
+  { label: 'Comic font', instruction: 'Bangers comic font' },
+  { label: 'Handwritten font', instruction: 'handwritten marker font' },
+  { label: 'Film grain', instruction: 'film grain and vignette' },
+  { label: 'Cinema bars', instruction: 'cinema bars' },
+  { label: 'Glitch cuts', instruction: 'glitch transitions' },
+  { label: 'Keep my ums', instruction: 'keep the ums and retakes' },
 ];
 
 function AiEditPanel({

@@ -8,7 +8,7 @@
  */
 import { GoogleGenAI } from '@google/genai';
 import { envGeminiKey } from './geminiKey.js';
-import { GRADES, REEL_FINISHES, type CaptionLook, type ReelFinish } from './reelComposer.js';
+import { CAPTION_FONTS, GRADES, REEL_FINISHES, type CaptionAnim, type CaptionFontId, type CaptionLook, type ReelFinish } from './reelComposer.js';
 
 export type ZoomLevel = 'none' | 'subtle' | 'normal' | 'strong';
 export type Pace = 'natural' | 'normal' | 'tight' | 'fast';
@@ -35,7 +35,21 @@ export interface ReelTweaks {
   sfx?: boolean;
   /** Cut retakes, fillers and stutters. */
   cleanup?: boolean;
+  font?: CaptionFontId;
+  animation?: CaptionAnim;
+  /** Resting caption colour. */
+  textColor?: string;
+  hookStyle?: 'box' | 'serif' | 'none';
+  grain?: boolean;
+  vignette?: boolean;
+  letterbox?: boolean;
+  transition?: 'flash' | 'glitch' | 'none';
+  /** Most words on screen at once (1-6). */
+  wordsPerLine?: number;
 }
+
+const FONT_IDS = new Set(Object.keys(CAPTION_FONTS));
+const ANIMS = new Set(['pop', 'bounce', 'typewriter', 'fade', 'slide', 'none']);
 
 const CAPTION_LOOKS = new Set(['bold', 'box', 'clean', 'editorial', 'minimal', 'off']);
 const ZOOMS = new Set(['none', 'subtle', 'normal', 'strong']);
@@ -65,9 +79,15 @@ export function cleanTweaks(raw: unknown): ReelTweaks {
   if (typeof t.hook === 'string') out.hook = t.hook.replace(/\s+/g, ' ').trim().slice(0, 90);
   if (typeof t.accent === 'string' && /^#[0-9a-fA-F]{6}$/.test(t.accent)) out.accent = t.accent.toUpperCase();
   if (typeof t.grade === 'string' && GRADE_IDS.has(t.grade)) out.grade = t.grade as GradeId;
-  for (const key of ['flashCuts', 'progressBar', 'shake', 'sfx', 'cleanup'] as const) {
+  for (const key of ['flashCuts', 'progressBar', 'shake', 'sfx', 'cleanup', 'grain', 'vignette', 'letterbox'] as const) {
     if (typeof t[key] === 'boolean') out[key] = t[key] as boolean;
   }
+  if (typeof t.font === 'string' && FONT_IDS.has(t.font)) out.font = t.font as CaptionFontId;
+  if (typeof t.animation === 'string' && ANIMS.has(t.animation)) out.animation = t.animation as CaptionAnim;
+  if (typeof t.textColor === 'string' && /^#[0-9a-fA-F]{6}$/.test(t.textColor)) out.textColor = t.textColor.toUpperCase();
+  if (t.hookStyle === 'box' || t.hookStyle === 'serif' || t.hookStyle === 'none') out.hookStyle = t.hookStyle;
+  if (t.transition === 'flash' || t.transition === 'glitch' || t.transition === 'none') out.transition = t.transition;
+  if (typeof t.wordsPerLine === 'number' && Number.isFinite(t.wordsPerLine)) out.wordsPerLine = Math.round(Math.min(6, Math.max(1, t.wordsPerLine)));
   return out;
 }
 
@@ -94,10 +114,10 @@ function parseClause(text: string): ReelTweaks {
   if (has(/\b(no|remove|without|hide|drop)\b[^.]*\b(hook|title|headline)\b/)) t.hook = '';
 
   if (has(/\b(no|remove|without|hide|turn off)\b[^.]*\b(captions?|subtitles?|text)\b/)) t.captions = 'off';
-  else if (has(/\b(box|boxed|highlight box(es)?|boxes)\b/)) t.captions = 'box';
+  else if (has(/\b(box|boxed|boxes)\b[^.]*\b(captions?|subtitles?|words?)\b|\bhighlight box(es)?\b/)) t.captions = 'box';
   else if (has(/\b(hormozi|bold|punchy captions|big bold)\b/)) t.captions = 'bold';
   else if (has(/\b(clean|simple|sentence case)\b[^.]*\b(captions?|subtitles?)\b/)) t.captions = 'clean';
-  else if (has(/\b(serif|editorial|aesthetic|elegant)\b/)) t.captions = 'editorial';
+  else if (has(/\b(editorial|aesthetic)\b|\b(serif|elegant)\b[^.]*\b(captions?|subtitles?)\b/)) t.captions = 'editorial';
   else if (has(/\b(minimal|subtle|small)\b[^.]*\b(captions?|subtitles?)\b/)) t.captions = 'minimal';
 
   if (has(/\b(bigger|larger|huge|large|increase)\b[^.]*\b(captions?|subtitles?|text|font)\b|\b(captions?|subtitles?|text|font)\b[^.]*\b(bigger|larger)\b/)) t.captionScale = 1.22;
@@ -109,10 +129,10 @@ function parseClause(text: string): ReelTweaks {
   if (has(/\b(lowercase|sentence case|no caps)\b/)) t.uppercase = false;
 
   if (has(/\b(no|remove|without|stop)\b[^.]*\bzooms?\b/)) t.zoom = 'none';
-  else if (has(/\b(more|bigger|stronger|extra|punchier|lots of)\b[^.]*\bzooms?\b|\bzoom (in )?more\b|\bpunchier\b/)) t.zoom = 'strong';
+  else if (has(/\b(more|bigger|strong|stronger|extra|punchy|punchier|lots of|big)\b[^.]*\bzooms?\b|\bzoom (in )?more\b|\bpunchier\b/)) t.zoom = 'strong';
   else if (has(/\b(less|fewer|softer|gentle|subtle)\b[^.]*\bzooms?\b/)) t.zoom = 'subtle';
 
-  if (has(/\b(faster|quicker|tighter|snappier|speed (it )?up|more energy|energetic)\b/)) t.pace = 'fast';
+  if (has(/\b(fastest|fast pace|faster|quicker|tighter|snappier|speed (it )?up|more energy|energetic)\b/)) t.pace = 'fast';
   else if (has(/\b(slower|natural|keep (the )?pauses|breathe|calmer)\b/)) t.pace = 'natural';
 
   if (has(/\b(no|remove|without|mute|kill|turn off)\b[^.]*\bmusic\b/)) t.music = false;
@@ -127,7 +147,7 @@ function parseClause(text: string): ReelTweaks {
   if (has(/\b(black and white|b&w|black & white|monochrome|grayscale|greyscale)\b/)) t.grade = 'bw';
   else if (has(/\b(warm|warmer|golden)\b/)) t.grade = 'warm';
   else if (has(/\b(cinematic|moody|film look|filmic)\b/)) t.grade = 'cinematic';
-  else if (has(/\b(vibrant|saturated|colou?rful|pop(py)?)\b/)) t.grade = 'viral';
+  else if (has(/\b(vibrant|saturated|colou?rful|poppy)\b|\bpop of colou?r\b/)) t.grade = 'viral';
   else if (has(/\b(no filter|natural colou?rs?|original colou?rs?)\b/)) t.grade = 'none';
 
   if (has(/\b(no|remove|without)\b[^.]*\b(flash|flashes|transitions?)\b/)) t.flashCuts = false;
@@ -136,18 +156,63 @@ function parseClause(text: string): ReelTweaks {
   else if (has(/\bprogress bar\b/)) t.progressBar = true;
   if (has(/\b(no|remove|without|stop)\b[^.]*\b(shake|shaking)\b/)) t.shake = false;
   else if (has(/\b(shake|impact|hits?)\b/)) t.shake = true;
-  if (has(/\b(no|remove|without|mute)\b[^.]*\b(sfx|sound effects?|whoosh|pops?)\b/)) t.sfx = false;
-  else if (has(/\b(sfx|sound effects?|whoosh|pops?)\b/)) t.sfx = true;
+  if (has(/\b(no|remove|without|mute)\b[^.]*\b(sfx|sound effects?|whoosh(es)?|pop sounds?)\b/)) t.sfx = false;
+  else if (has(/\b(sfx|sound effects?|whoosh(es)?|pop sounds?)\b/)) t.sfx = true;
 
   if (has(/\b(keep|leave|don't cut|do not cut)\b[^.]*\b(ums?|uhs?|fillers?|retakes?|mistakes?|stutters?|everything i said)\b/)) t.cleanup = false;
   else if (has(/\b(remove|cut|delete|drop|clean)\b[^.]*\b(ums?|uhs?|fillers?|retakes?|mistakes?|stutters?|repeats?)\b/)) t.cleanup = true;
 
+  const fonts: [RegExp, CaptionFontId][] = [
+    [/\banton\b|\bimpact font\b|\bcondensed\b/, 'anton'],
+    [/\bbebas\b/, 'bebas'],
+    [/\bbangers\b|\bcomic\b|\bcartoon\b/, 'bangers'],
+    [/\b(permanent )?marker\b|\bhand-?written\b|\bhandwriting\b|\bscribble\b/, 'marker'],
+    [/\bpoppins\b|\brounded\b/, 'poppins'],
+    [/\bdm serif\b|\bserif font\b|\bclassy font\b/, 'dmserif'],
+    [/\bplayfair\b|\bitalic\b/, 'playfair'],
+    [/\bmontserrat\b/, 'montserrat'],
+    [/\binter\b|\bclean font\b|\bmodern font\b/, 'inter'],
+  ];
+  for (const [re, id] of fonts) if (has(re)) { t.font = id; break; }
+
+  if (has(/\b(no|without|remove|static)\b[^.]*\banimat(ion|ions|ed)\b/)) t.animation = 'none';
+  else if (has(/\bbounc(e|y|ing)\b/)) t.animation = 'bounce';
+  else if (has(/\btypewriter\b|\bword[- ]by[- ]word\b|\bappear as (they|i) (speak|talk|say)\b/)) t.animation = 'typewriter';
+  else if (has(/\bslid(e|es|ing)\b/)) t.animation = 'slide';
+  else if (has(/\bfade[sd]?( in)?\b[^.]*\b(captions?|words?|text|animation)\b|\b(captions?|words?|text)\b[^.]*\bfade/)) t.animation = 'fade';
+  else if (has(/\bpop(ping|py)?( in)?\b[^.]*\b(captions?|words?|text|animation)\b|\bword pop\b/)) t.animation = 'pop';
+
+  const one = /\b(one|single|1)\s+word(s)?\s+(at a time|on screen|per line)\b/.test(s);
+  const nWords = /\b([1-6]|two|three|four|five|six)\s+words?\s+(at a time|on screen|per line|max)\b/.exec(s);
+  if (one) t.wordsPerLine = 1;
+  else if (nWords) t.wordsPerLine = ({ two: 2, three: 3, four: 4, five: 5, six: 6 } as Record<string, number>)[nWords[1]] ?? Number(nWords[1]);
+
+  if (has(/\b(no|without|remove)\b[^.]*\bgrain\b/)) t.grain = false;
+  else if (has(/\b(film )?grain(y)?\b|\bvintage\b|\bretro\b|\bvhs\b/)) t.grain = true;
+  if (has(/\b(no|without|remove)\b[^.]*\bvignette\b/)) t.vignette = false;
+  else if (has(/\bvignette\b|\bdark (corners|edges)\b/)) t.vignette = true;
+  if (has(/\b(no|without|remove)\b[^.]*\b(letterbox|black bars|cinema bars)\b/)) t.letterbox = false;
+  else if (has(/\bletterbox(ed)?\b|\b(black|cinematic|cinema|movie) bars\b|\bwidescreen\b/)) t.letterbox = true;
+  if (has(/\bglitch(y|es)?\b|\brgb (split|shift)\b|\bchromatic\b|\bvhs\b/)) t.transition = 'glitch';
+  else if (has(/\b(no|without|remove)\b[^.]*\btransitions?\b|\bhard cuts\b|\bclean cuts\b/)) t.transition = 'none';
+  else if (has(/\bflash(es)?\b|\bwhite flash\b/) && !has(/\b(no|without|remove)\b[^.]*\bflash/)) t.transition = 'flash';
+
+  if (has(/\b(boxed|box) (hook|title|headline)\b|\b(hook|title|headline)\b[^.]*\bin a box\b/)) t.hookStyle = 'box';
+  else if (has(/\b(serif|elegant|italic)\b[^.]*\b(hook|title|headline)\b|\b(hook|title|headline)\b[^.]*\b(serif|elegant|italic)\b/)) t.hookStyle = 'serif';
+
+  const textColour = /\b(white|yellow|gold|green|lime|blue|cyan|red|pink|orange|purple|violet)\s+(text|font|letters|words)\b|\b(text|captions?|subtitles?)\s+(in|colou?r(ed)?)\s+(white|yellow|gold|green|lime|blue|cyan|red|pink|orange|purple|violet)\b/.exec(s);
+  if (textColour) t.textColor = COLOURS[textColour[1] || textColour[6]];
+
   const colour = /\b(yellow|gold|green|lime|blue|cyan|red|pink|orange|purple|violet|white)\b/.exec(s);
-  if (colour && has(/\b(highlight|accent|colou?r|captions?|words?|box)\b/)) t.accent = COLOURS[colour[1]];
+  const C = '(yellow|gold|green|lime|blue|cyan|red|pink|orange|purple|violet|white)';
+  const accentNear = new RegExp(`\\b${C}\\s+(highlights?|highlighted|accent|boxes|box|keywords?|emphasis)\\b|\\b(highlights?|highlighted|accent)\\w*\\s+(in\\s+|colou?r\\s+)?${C}\\b`).exec(s);
+  if (accentNear) t.accent = COLOURS[accentNear[1] || accentNear[5]];
+  else if (colour && !textColour && has(/\b(highlight|highlighted|accent|active|spoken|current|box|keywords?|emphasis)\b/)) t.accent = COLOURS[colour[1]];
+  else if (colour && !textColour && has(/\b(colou?r|captions?|words?)\b/)) t.accent = COLOURS[colour[1]];
   return t;
 }
 
-const MODEL_PROMPT = `You turn a creator's request about their short vertical video into edit settings.
+const MODEL_PROMPT = () => `You turn a creator's request about their short vertical video into edit settings.
 Reply with JSON only, using any of these keys (omit what the request does not mention):
 captions: "bold" | "box" | "clean" | "editorial" | "minimal" | "off"
 captionScale: number 0.7-1.4 (1 = current)
@@ -162,6 +227,13 @@ hook: string (the on-screen title; "" removes it)
 accent: "#RRGGBB" (highlight colour)
 grade: "bold" | "viral" | "clean" | "cinematic" | "documentary" | "warm" | "bw" | "none"
 flashCuts, progressBar, shake, sfx: boolean
+font: ${Object.keys(CAPTION_FONTS).map((f) => `"${f}"`).join(' | ')} (anton/bebas = tall condensed, bangers = comic, marker = handwritten, poppins = rounded bold, dmserif/playfair = elegant serif)
+animation: "pop" | "bounce" | "typewriter" | "fade" | "slide" | "none" (how caption words appear)
+textColor: "#RRGGBB" (resting caption colour; accent is the spoken-word highlight)
+wordsPerLine: integer 1-6
+hookStyle: "box" | "serif" | "none"
+grain, vignette, letterbox: boolean
+transition: "flash" | "glitch" | "none" (effect on cuts)
 cleanup: boolean (true cuts retakes, um/uh fillers and stutters; false keeps everything said)
 Request: `;
 
@@ -172,7 +244,7 @@ async function askModel(instruction: string): Promise<ReelTweaks | null> {
     const ai = new GoogleGenAI({ apiKey: key });
     const call = ai.models.generateContent({
       model: 'gemini-3.5-flash-lite',
-      contents: MODEL_PROMPT + JSON.stringify(instruction.slice(0, 600)),
+      contents: MODEL_PROMPT() + JSON.stringify(instruction.slice(0, 1500)),
       config: { responseMimeType: 'application/json', temperature: 0.1 },
     });
     const timeout = new Promise<null>((resolve) => setTimeout(() => resolve(null), 12_000));
@@ -214,6 +286,15 @@ export function describeTweaks(t: ReelTweaks): string[] {
   if (t.shake !== undefined) out.push(t.shake ? 'Impact shakes' : 'No shakes');
   if (t.sfx !== undefined) out.push(t.sfx ? 'Sound effects' : 'No sound effects');
   if (t.cleanup !== undefined) out.push(t.cleanup ? 'Retakes and fillers cut' : 'Retakes and fillers kept');
+  if (t.font) out.push(`${CAPTION_FONTS[t.font].label} font`);
+  if (t.animation) out.push(t.animation === 'none' ? 'Static captions' : `${t.animation[0].toUpperCase()}${t.animation.slice(1)} caption animation`);
+  if (t.wordsPerLine) out.push(`${t.wordsPerLine} word${t.wordsPerLine === 1 ? '' : 's'} at a time`);
+  if (t.textColor) out.push(`Caption text ${t.textColor}`);
+  if (t.hookStyle) out.push(t.hookStyle === 'none' ? 'No hook title' : t.hookStyle === 'box' ? 'Boxed hook title' : 'Serif hook title');
+  if (t.grain !== undefined) out.push(t.grain ? 'Film grain' : 'No grain');
+  if (t.vignette !== undefined) out.push(t.vignette ? 'Vignette' : 'No vignette');
+  if (t.letterbox !== undefined) out.push(t.letterbox ? 'Cinema bars' : 'No cinema bars');
+  if (t.transition) out.push(t.transition === 'glitch' ? 'Glitch transitions' : t.transition === 'flash' ? 'Flash transitions' : 'Clean cuts');
   return out;
 }
 
@@ -250,5 +331,17 @@ export function applyTweaks(base: ReelFinish, t: ReelTweaks = {}): ReelFinish {
   if (t.progressBar !== undefined) f.progressBar = t.progressBar;
   if (t.shake !== undefined) f.shake = t.shake;
   if (t.sfx !== undefined) f.emphasisSfx = t.sfx;
+  if (t.font) f.captionFont = t.font;
+  if (t.animation) f.captionAnim = t.animation;
+  if (t.textColor) f.captionColor = t.textColor;
+  if (t.wordsPerLine) f.maxWords = t.wordsPerLine;
+  if (t.hookStyle) f.hook = t.hookStyle;
+  if (t.grain !== undefined) f.grain = t.grain;
+  if (t.vignette !== undefined) f.vignette = t.vignette;
+  if (t.letterbox !== undefined) f.letterbox = t.letterbox;
+  if (t.transition) {
+    f.flashCuts = t.transition === 'flash';
+    f.glitchCuts = t.transition === 'glitch';
+  }
   return f;
 }
