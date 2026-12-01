@@ -23,6 +23,7 @@ import { spawn } from 'child_process';
 import { captionTextWidth, readCaptionFontMetrics, type CaptionFontMetrics } from '../src/lib/captionFontMetrics.js';
 import { generateSyntheticSfxWav } from '../src/utils/sfxBufferGenerator.js';
 import { srtTimestamp, vttTimestamp } from '../src/lib/captionFiles.js';
+import { planCleanup, wordsOutsideCuts, type CleanupPlan } from './reelCleanup.js';
 
 /** Caption and layout space. Captions are authored here and libass scales them to the output size. */
 export const REEL_WIDTH = 1080;
@@ -191,7 +192,7 @@ export function parseSilences(stderr: string, duration: number): Range[] {
  * The parts of the span that stay on screen: everything except long pauses. Cut points are padded so
  * a word is never clipped, snapped to frame boundaries so picture and sound cut on the same sample.
  */
-export function keepRanges(duration: number, silences: Range[], minSilence: number): Range[] {
+export function keepRanges(duration: number, silences: Range[], minSilence: number, extraCuts: Range[] = []): Range[] {
   const pad = 0.09;
   const cuts = minSilence > 0
     ? silences
@@ -201,6 +202,12 @@ export function keepRanges(duration: number, silences: Range[], minSilence: numb
         }))
         .filter((silence) => silence.end - silence.start >= minSilence - 2 * pad && silence.end > silence.start)
     : [];
+  // Retakes, fillers and stutters from the clean-up pass: already padded onto pauses.
+  for (const extra of extraCuts) {
+    const start = Math.max(0, extra.start);
+    const end = Math.min(duration, extra.end);
+    if (end > start) cuts.push({ start: start <= 0.05 ? 0 : start, end: end >= duration - 0.05 ? duration : end });
+  }
   const keep: Range[] = [];
   let cursor = 0;
   for (const cut of cuts.sort((a, b) => a.start - b.start)) {
@@ -689,6 +696,8 @@ export interface GraphInput {
   pops?: number[];
   popInput?: number | null;
   captionsFile: string | null;
+  /** Speaker position across a landscape frame; crops full-screen around it when set. */
+  subjectX?: number | null;
   /** Output size; defaults to 1080x1920. */
   size?: ReelSize;
 }
@@ -752,7 +761,13 @@ export function buildFilterGraph(input: GraphInput): ReelGraph {
     });
   };
 
-  if (landscape) {
+  if (landscape && typeof input.subjectX === 'number') {
+    // Full-bleed vertical crop that follows the speaker, the way an editor reframes a wide talking shot.
+    const scaledW = even((H * input.source.width) / input.source.height);
+    const x = Math.round(clamp(input.subjectX * scaledW - W / 2, 0, scaledW - W));
+    parts.push(`[kept]scale=${scaledW}:${H}:flags=lanczos,crop=${W}:${H}:${x}:0,setsar=1[base]`);
+    zoomStage('base', W, H, 'framed');
+  } else if (landscape) {
     const fgH = even((W * input.source.height) / input.source.width);
     parts.push(`[kept]split=2[bgs][fgs]`);
     parts.push(`[bgs]scale=${W / 4}:${H / 4}:force_original_aspect_ratio=increase,crop=${W / 4}:${H / 4},boxblur=12:2,scale=${W}:${H},eq=brightness=-0.14:saturation=0.85,setsar=1[bg]`);
@@ -794,7 +809,7 @@ export function buildFilterGraph(input: GraphInput): ReelGraph {
   const mixInputs: string[] = [];
   if (input.source.hasAudio) {
     const aKeep = keep.map((r) => `between(t,${t3(r.start)},${t3(r.end - 1 / 96000)})`).join('+');
-    parts.push(`[0:a]aselect='${aKeep}',asetpts=N/SR/TB,${fmt},highpass=f=75,lowpass=f=15000,acompressor=threshold=0.08:ratio=3:attack=8:release=160:makeup=1.6,loudnorm=I=-14:TP=-1.5:LRA=9,aresample=48000,${fmt}[voicefull]`);
+    parts.push(`[0:a]aselect='${aKeep}',asetpts=N/SR/TB,${fmt},afftdn=nr=12:nf=-32:tn=1,highpass=f=75,lowpass=f=15000,acompressor=threshold=0.08:ratio=3:attack=8:release=160:makeup=1.6,loudnorm=I=-14:TP=-1.5:LRA=9,aresample=48000,${fmt}[voicefull]`);
     if (input.musicInput !== null) parts.push(`[voicefull]asplit=2[voice][sc]`);
     else parts.push(`[voicefull]anull[voice]`);
     mixInputs.push('[voice]');
@@ -844,15 +859,17 @@ export function buildFilterGraph(input: GraphInput): ReelGraph {
 // Captions files for the finished reel (re-timed to the trimmed cut).
 // ---------------------------------------------------------------------------------------------
 
-export function cuesForOutput(cues: TimedText[], keep: Range[]): TimedText[] {
+export function cuesForOutput(cues: TimedText[], keep: Range[], removed: Range[] = []): TimedText[] {
   const total = outputDuration(keep);
   const out: TimedText[] = [];
   for (const cue of cues) {
-    const words = retimeWords(wordsFromCues([cue]), keep);
+    const spoken = wordsOutsideCuts(wordsFromCues([cue]), removed);
+    const words = retimeWords(spoken, keep);
     if (!words.length) continue;
     const start = words[0].start;
     const end = Math.min(total, Math.max(words[words.length - 1].end, start + 0.3));
-    out.push({ start: round3(start), end: round3(end), text: cue.text });
+    const text = spoken.length === wordsFromCues([cue]).length ? cue.text : spoken.map((w) => w.word).join(' ');
+    out.push({ start: round3(start), end: round3(end), text });
   }
   return out;
 }
@@ -964,7 +981,22 @@ export interface ComposeReelInput {
   music?: boolean;
   /** AI edits layered on the style. */
   tweaks?: import('./reelTweaks.js').ReelTweaks;
+  /** Cut retakes, filler words and stutters (default on). */
+  cleanup?: boolean;
+  /**
+   * Where the speaker sits across a landscape frame (0 left, 1 right). When set, the reel crops
+   * full-screen around them instead of placing the wide shot on a blurred backdrop.
+   */
+  subjectX?: number | null;
   onProgress?: (fraction: number) => void;
+}
+
+export interface EditReport {
+  pauses: number;
+  fillers: number;
+  stutters: number;
+  retakes: number;
+  reframed: boolean;
 }
 
 export interface ComposeReelResult {
@@ -977,6 +1009,7 @@ export interface ComposeReelResult {
   srt: string;
   vtt: string;
   cues: TimedText[];
+  report: EditReport;
 }
 
 export async function composeReel(input: ComposeReelInput): Promise<ComposeReelResult> {
@@ -991,9 +1024,16 @@ export async function composeReel(input: ComposeReelInput): Promise<ComposeReelR
   const silences = source.hasAudio && finish.minSilence > 0
     ? await detectSilences(input.sourcePath, input.span.start, spanDuration).catch(() => [])
     : [];
-  const keep = keepRanges(spanDuration, silences, finish.minSilence);
+  const spanWords = wordsFromCues(input.cues);
+  const wantCleanup = tweaks.cleanup !== undefined ? tweaks.cleanup : input.cleanup !== false;
+  const cleanup: CleanupPlan = wantCleanup && spanWords.length
+    ? planCleanup(spanWords, silences, spanDuration)
+    : { cuts: [], fillers: 0, stutters: 0, retakes: 0 };
+  const keep = keepRanges(spanDuration, silences, finish.minSilence, cleanup.cuts);
   const duration = outputDuration(keep);
-  const words = retimeWords(wordsFromCues(input.cues), keep);
+  const words = retimeWords(wordsOutsideCuts(spanWords, cleanup.cuts), keep);
+  const pauses = finish.minSilence > 0 ? silences.filter((r) => r.end - r.start >= finish.minSilence).length : 0;
+  const subjectX = typeof input.subjectX === 'number' && Number.isFinite(input.subjectX) ? clamp(input.subjectX, 0, 1) : null;
   const shots = planShots(keep, words, finish);
   const cuts = shots.slice(1).map((shot) => shot.start);
   const flashes = finish.flashCuts ? cuts.filter((_, i) => i % 3 === 1) : [];
@@ -1002,7 +1042,7 @@ export async function composeReel(input: ComposeReelInput): Promise<ComposeReelR
   const shakes = finish.shake ? accents : [];
   const pops = finish.emphasisSfx ? accents : [];
   const fonts = await loadFonts();
-  const outputCues = cuesForOutput(input.cues, keep);
+  const outputCues = cuesForOutput(input.cues, keep, cleanup.cuts);
 
   const size = reelSize();
   const tempDir = await fs.promises.mkdtemp(path.join(os.tmpdir(), 'kontentos-reel-'));
@@ -1038,7 +1078,7 @@ export async function composeReel(input: ComposeReelInput): Promise<ComposeReelR
     }
     const graph = buildFilterGraph({
       keep, shots, finish, accent, duration, source, musicInput, sfxInput, whooshes, flashes,
-      shakes, pops, popInput,
+      shakes, pops, popInput, subjectX,
       captionsFile: 'captions.ass', size,
     });
     await fs.promises.writeFile(path.join(tempDir, 'audio.txt'), graph.audioGraph, 'utf8');
@@ -1095,6 +1135,13 @@ export async function composeReel(input: ComposeReelInput): Promise<ComposeReelR
       srt: srtFrom(outputCues),
       vtt: vttFrom(outputCues),
       cues: outputCues,
+      report: {
+        pauses,
+        fillers: cleanup.fillers,
+        stutters: cleanup.stutters,
+        retakes: cleanup.retakes,
+        reframed: subjectX !== null && source.width / Math.max(1, source.height) > 1.15,
+      },
     };
   } catch (error) {
     if (started) await fs.promises.rm(input.outputPath, { force: true }).catch(() => undefined);
