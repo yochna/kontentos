@@ -281,7 +281,7 @@ export default function MagicCreate() {
     try {
       const res = await api.transcribeVideo({ videoId: video.id, forceRefresh: false, signal: AbortSignal.timeout(120_000) });
       if (res?.persisted !== false && (res?.segments?.length ?? 0) >= 2) return true;
-      setPhase({ kind: 'script', video, reason: 'We could not hear clear speech in this clip.' });
+      setPhase({ kind: 'script', video, reason: `We could not hear clear speech in this clip.${res?.attempts?.length ? ` (Speech engine: ${res.attempts[res.attempts.length - 1]})` : ''}` });
     } catch (err) {
       setPhase({
         kind: 'script',

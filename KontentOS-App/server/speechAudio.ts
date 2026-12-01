@@ -1,6 +1,6 @@
 /**
  * Speech audio for transcription. A raw phone video is often 60-150 MB, far past what can be sent
- * inline to a speech model, so only its voice goes: mono, 16 kHz, low-bitrate MP3 (about 0.25 MB a
+ * inline to a speech model, so only its voice goes: mono, 16 kHz, low-bitrate AAC (about 0.3 MB a
  * minute). The same pass finds where the speaker is talking, so text that comes back without timings
  * is placed on the actual speech instead of being spread evenly over the clip.
  */
@@ -26,7 +26,7 @@ function run(args: string[], timeoutMs: number): Promise<{ code: number | null; 
 
 export interface ExtractedSpeech {
   audio: Buffer;
-  mimeType: 'audio/mp3';
+  mimeType: 'audio/mp4';
   duration: number;
   speech: SpeechRange[];
 }
@@ -34,11 +34,12 @@ export interface ExtractedSpeech {
 /** Pull the voice out of a clip, and where it speaks. Null when the clip has no audio at all. */
 export async function extractSpeech(sourcePath: string): Promise<ExtractedSpeech | null> {
   const dir = await fs.promises.mkdtemp(path.join(os.tmpdir(), 'kontentos-speech-'));
-  const out = path.join(dir, 'speech.mp3');
+  // MP4 audio (AAC) is the container the speech models are known to accept; MP3 was refused.
+  const out = path.join(dir, 'speech.m4a');
   try {
     const result = await run(
       ['-hide_banner', '-nostdin', '-i', sourcePath, '-vn', '-map', '0:a:0', '-ac', '1', '-ar', '16000',
-        '-af', 'highpass=f=70,silencedetect=noise=-36dB:d=0.25', '-c:a', 'libmp3lame', '-b:a', '32k', '-y', out],
+        '-af', 'highpass=f=70,silencedetect=noise=-36dB:d=0.25', '-c:a', 'aac', '-b:a', '40k', '-f', 'mp4', '-movflags', '+faststart', '-y', out],
       180_000
     );
     if (result.code !== 0 || !fs.existsSync(out)) return null;
@@ -50,7 +51,7 @@ export async function extractSpeech(sourcePath: string): Promise<ExtractedSpeech
     const declared = /Duration:\s*(\d+):(\d+):([\d.]+)/.exec(result.stderr);
     if (declared) duration = Math.max(duration, Number(declared[1]) * 3600 + Number(declared[2]) * 60 + Number(declared[3]));
     const silences = parseSilences(result.stderr, duration);
-    return { audio, mimeType: 'audio/mp3', duration, speech: speechFromSilences(silences, duration) };
+    return { audio, mimeType: 'audio/mp4', duration, speech: speechFromSilences(silences, duration) };
   } finally {
     await fs.promises.rm(dir, { recursive: true, force: true }).catch(() => undefined);
   }
