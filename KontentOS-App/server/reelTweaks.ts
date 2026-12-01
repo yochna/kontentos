@@ -43,7 +43,9 @@ export interface ReelTweaks {
   grain?: boolean;
   vignette?: boolean;
   letterbox?: boolean;
-  transition?: 'flash' | 'glitch' | 'blur' | 'none';
+  transition?: 'flash' | 'glitch' | 'blur' | 'zoom' | 'none';
+  /** Slow camera drift within shots. */
+  motion?: boolean;
   stickers?: 'off' | 'normal' | 'lots';
   callouts?: boolean;
   /** Closing call to action; '' removes it. */
@@ -90,7 +92,8 @@ export function cleanTweaks(raw: unknown): ReelTweaks {
   if (typeof t.animation === 'string' && ANIMS.has(t.animation)) out.animation = t.animation as CaptionAnim;
   if (typeof t.textColor === 'string' && /^#[0-9a-fA-F]{6}$/.test(t.textColor)) out.textColor = t.textColor.toUpperCase();
   if (t.hookStyle === 'box' || t.hookStyle === 'serif' || t.hookStyle === 'none') out.hookStyle = t.hookStyle;
-  if (t.transition === 'flash' || t.transition === 'glitch' || t.transition === 'blur' || t.transition === 'none') out.transition = t.transition;
+  if (t.transition === 'flash' || t.transition === 'glitch' || t.transition === 'blur' || t.transition === 'zoom' || t.transition === 'none') out.transition = t.transition;
+  if (typeof t.motion === 'boolean') out.motion = t.motion;
   if (t.stickers === 'off' || t.stickers === 'normal' || t.stickers === 'lots') out.stickers = t.stickers;
   if (typeof t.callouts === 'boolean') out.callouts = t.callouts;
   if (typeof t.cta === 'string') out.cta = t.cta.replace(/[\u{1F000}-\u{1FFFF}\u{2600}-\u{27BF}\u{FE0F}]/gu, '').replace(/\s+/g, ' ').trim().slice(0, 34);
@@ -198,6 +201,9 @@ function parseClause(text: string): ReelTweaks {
   if (one) t.wordsPerLine = 1;
   else if (nWords) t.wordsPerLine = ({ two: 2, three: 3, four: 4, five: 5, six: 6 } as Record<string, number>)[nWords[1]] ?? Number(nWords[1]);
 
+  if (has(/\b(static|locked|still) (camera|frame|shot)s?\b|\bno (camera )?(movement|motion|drift)\b/)) t.motion = false;
+  else if (has(/\b(camera (movement|motion)|slow (push|zoom)|ken burns|moving camera|dynamic (camera|zoom|motion)|smooth (cuts|transitions|zooms?))\b/)) t.motion = true;
+
   if (has(/\b(no|without|remove)\b[^.]*\bgrain\b/)) t.grain = false;
   else if (has(/\b(film )?grain(y)?\b|\bvintage\b|\bretro\b|\bvhs\b/)) t.grain = true;
   if (has(/\b(no|without|remove)\b[^.]*\bvignette\b/)) t.vignette = false;
@@ -205,6 +211,7 @@ function parseClause(text: string): ReelTweaks {
   if (has(/\b(no|without|remove)\b[^.]*\b(letterbox|black bars|cinema bars)\b/)) t.letterbox = false;
   else if (has(/\bletterbox(ed)?\b|\b(black|cinematic|cinema|movie) bars\b|\bwidescreen\b/)) t.letterbox = true;
   if (has(/\bglitch(y|es)?\b|\brgb (split|shift)\b|\bchromatic\b|\bvhs\b/)) t.transition = 'glitch';
+  else if (has(/\bzoom (transitions?|cuts?|ins? on cuts)\b|\bsmooth (cuts|transitions|zooms?)\b|\bpunch(-| )?in transitions?\b/)) t.transition = 'zoom';
   else if (has(/\bblur(red|ry)? (transitions?|cuts?)\b|\bblur[- ]through\b|\b(transitions?|cuts?) (with|in) blur\b/)) t.transition = 'blur';
   else if (has(/\b(no|without|remove)\b[^.]*\btransitions?\b|\bhard cuts\b|\bclean cuts\b/)) t.transition = 'none';
   else if (has(/\bflash(es)?\b|\bwhite flash\b/) && !has(/\b(no|without|remove)\b[^.]*\bflash/)) t.transition = 'flash';
@@ -253,7 +260,8 @@ textColor: "#RRGGBB" (resting caption colour; accent is the spoken-word highligh
 wordsPerLine: integer 1-6
 hookStyle: "box" | "serif" | "none"
 grain, vignette, letterbox: boolean
-transition: "flash" | "glitch" | "blur" | "none" (effect on cuts)
+transition: "flash" | "glitch" | "blur" | "zoom" | "none" (effect on cuts; zoom = smooth eased punch-in)
+motion: boolean (slow camera push in/out within each shot)
 stickers: "off" | "normal" | "lots" (animated emoji stickers on matching words)
 callouts: boolean (big on-screen cards for numbers like "$10K" or "3 steps")
 cta: string (closing call to action shown at the end, max 34 chars, e.g. "Follow for part 2"; "" removes it)
@@ -317,7 +325,8 @@ export function describeTweaks(t: ReelTweaks): string[] {
   if (t.grain !== undefined) out.push(t.grain ? 'Film grain' : 'No grain');
   if (t.vignette !== undefined) out.push(t.vignette ? 'Vignette' : 'No vignette');
   if (t.letterbox !== undefined) out.push(t.letterbox ? 'Cinema bars' : 'No cinema bars');
-  if (t.transition) out.push(t.transition === 'glitch' ? 'Glitch transitions' : t.transition === 'flash' ? 'Flash transitions' : t.transition === 'blur' ? 'Blur transitions' : 'Clean cuts');
+  if (t.transition) out.push(t.transition === 'glitch' ? 'Glitch transitions' : t.transition === 'flash' ? 'Flash transitions' : t.transition === 'blur' ? 'Blur transitions' : t.transition === 'zoom' ? 'Smooth zoom transitions' : 'Clean cuts');
+  if (t.motion !== undefined) out.push(t.motion ? 'Moving camera' : 'Static camera');
   if (t.stickers) out.push(t.stickers === 'off' ? 'No stickers' : t.stickers === 'lots' ? 'Lots of stickers' : 'Emoji stickers');
   if (t.callouts !== undefined) out.push(t.callouts ? 'Number callouts' : 'No number callouts');
   if (t.cta !== undefined) out.push(t.cta ? `Ends with “${t.cta}”` : 'No call to action');
@@ -345,6 +354,7 @@ export function applyTweaks(base: ReelFinish, t: ReelTweaks = {}): ReelFinish {
   if (t.captionPosition) f.captionPosition = t.captionPosition;
   if (t.uppercase !== undefined) f.uppercase = t.uppercase;
   if (t.zoom) f.zoom = ZOOM_LEVELS[t.zoom];
+  if (t.zoom === 'none' && t.motion === undefined) f.motion = false;
   if (t.pace) {
     f.minSilence = PACE_SILENCE[t.pace];
     f.maxShot = PACE_SHOT[t.pace];
@@ -369,7 +379,9 @@ export function applyTweaks(base: ReelFinish, t: ReelTweaks = {}): ReelFinish {
     f.flashCuts = t.transition === 'flash';
     f.glitchCuts = t.transition === 'glitch';
     f.blurCuts = t.transition === 'blur';
+    f.zoomCuts = t.transition === 'zoom';
   }
+  if (t.motion !== undefined) f.motion = t.motion;
   if (t.stickers) f.stickers = t.stickers;
   if (t.callouts !== undefined) f.callouts = t.callouts;
   if (t.cta !== undefined) f.cta = t.cta;

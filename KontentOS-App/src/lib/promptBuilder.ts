@@ -59,9 +59,14 @@ export const BUILDER: Group[] = [
     { label: 'Subtle', phrase: 'Subtle zooms' },
     { label: 'None', phrase: 'No zooms' },
   ] },
+  { id: 'camera', label: 'Camera', icon: 'videocam', exclusive: true, chips: [
+    { label: 'Moving camera', phrase: 'Moving camera' },
+    { label: 'Static camera', phrase: 'Static camera' },
+  ] },
   { id: 'cuts', label: 'Transitions', icon: 'transition_slide', exclusive: true, chips: [
     { label: 'Glitch', phrase: 'Glitch transitions' },
     { label: 'Flash', phrase: 'Flash transitions' },
+    { label: 'Smooth zoom', phrase: 'Smooth zoom transitions' },
     { label: 'Blur', phrase: 'Blur transitions' },
     { label: 'Clean cuts', phrase: 'No transitions' },
   ] },
