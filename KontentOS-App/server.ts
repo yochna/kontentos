@@ -28,6 +28,7 @@ import uploadRouter from './server/routes/upload.js';
 import videosRouter from './server/routes/videos.js';
 import transcribeRouter from './server/routes/transcribe.js';
 import { generateCueScaffold } from './server/cueScaffold.js';
+import { alignToSpeech, extractSpeech, timingsLookReal, type ExtractedSpeech } from './server/speechAudio.js';
 import { isEmptySpeechEnvelope, isSpokenTextUsable } from './server/spokenText.js';
 import captionRouter from './server/routes/caption.js';
 import publishRouter from './server/routes/publish.js';
@@ -631,6 +632,7 @@ async function createApp() {
       let segments: Array<{ id: number; start: string; end: string; text: string }> = [];
       let usedSource = 'auto_speech_cadence';
       let isFallback = false;
+      let speech: ExtractedSpeech | null = null;
 
       // Attempt Google Gemini Multimodal STT
       if (activeApiKey) {
@@ -650,7 +652,21 @@ async function createApp() {
           const staged = await mediaStore.ensureLocalCopy(video.file_url);
           if (staged) candidates.unshift(staged);
 
-          for (const cand of candidates) {
+          // Only the voice goes to the speech model: a phone video is usually far bigger than the
+          // request can carry, and the audio track alone is a fraction of a megabyte.
+          const sourceFile = candidates.find((cand) => fs.existsSync(cand) && fs.statSync(cand).size > 0);
+          if (sourceFile) {
+            speech = await extractSpeech(sourceFile).catch((err) => {
+              console.warn('[KontentOS AI CC] Could not extract the audio track:', err?.message);
+              return null;
+            });
+            if (speech) {
+              mediaBuffer = speech.audio;
+              mimeType = 'audio/mp3';
+            }
+          }
+
+          for (const cand of mediaBuffer ? [] : candidates) {
             if (fs.existsSync(cand)) {
               const stat = fs.statSync(cand);
               if (stat.size > 0 && stat.size <= 25 * 1024 * 1024) {
@@ -714,7 +730,9 @@ Output valid JSON:
             // verbatim audioTranscription text, flash-lite answers when asked for JSON, and the
             // larger flash models keep returning 503 "high demand". Only the two that answer are
             // tried, so the honest fallback arrives before the browser gives up at about a minute.
-            const modelsToTry = ['gemini-3.5-transcribe', 'gemini-3.5-flash-lite'];
+            // The JSON model comes first because it returns timings; the dedicated transcribe model
+            // answers with text only, which is then placed on the detected speech.
+            const modelsToTry = ['gemini-3.5-flash-lite', 'gemini-3.5-transcribe'];
 
             for (const model of modelsToTry) {
               if (!withinBudget()) {
@@ -772,6 +790,18 @@ Output valid JSON:
                     srt = parsed.srt || '';
                     transcript = parsed.transcript || '';
                     segments = parsed.segments || [];
+                    // Invented timings (past the end, out of order, bunched up) are replaced by the
+                    // words placed on the speech the audio actually contains.
+                    const clipSeconds = speech?.duration || Number(video.duration) || 0;
+                    if (speech && (!segments.length || !timingsLookReal(segments, clipSeconds))) {
+                      const words = transcript || segments.map((sg: any) => sg.text).join(' ');
+                      const aligned = alignToSpeech(words, speech.speech);
+                      if (aligned.length) {
+                        segments = aligned;
+                        srt = '';
+                        transcript = words;
+                      }
+                    }
                     usedSource = `gemini_multimodal_${model}`;
                     break;
                   } else if (isEmptySpeechEnvelope(parsed)) {
@@ -806,9 +836,15 @@ Output valid JSON:
                       }
                     }
 
-                    const built = buildSrtFromTranscript(transcript, video.duration || 10);
-                    srt = built.srt;
-                    segments = built.segments;
+                    const aligned = speech ? alignToSpeech(transcript, speech.speech) : [];
+                    if (aligned.length) {
+                      segments = aligned;
+                      srt = '';
+                    } else {
+                      const built = buildSrtFromTranscript(transcript, video.duration || 10);
+                      srt = built.srt;
+                      segments = built.segments;
+                    }
                     usedSource = `gemini_transcribe_${model}`;
                     break;
                   }
