@@ -1,8 +1,14 @@
-Reel caption fonts (TTF), unmodified copies from Google Fonts via @expo-google-fonts packages.
-All licensed under the SIL Open Font License 1.1.
+Reel caption fonts (TTF), unmodified copies from Google Fonts (via @expo-google-fonts packages and github.com/google/fonts).
+All licensed under the SIL Open Font License 1.1, except Permanent Marker (Apache License 2.0).
 
 Copyright 2011 The Montserrat Project Authors (https://github.com/JulietaUla/Montserrat)
 Copyright 2020 The Inter Project Authors (https://github.com/rsms/inter)
 Copyright 2017 The Playfair Display Project Authors (https://github.com/clauseggers/Playfair-Display), with Reserved Font Name "Playfair Display"
+Copyright 2020 The Anton Project Authors (https://github.com/googlefonts/AntonFont)
+Copyright 2010 Dharma Type, Bebas Neue (https://github.com/dharmatype/Bebas-Neue)
+Copyright 2010 Vernon Adams, Bangers
+Copyright 2010 Font Diner, Inc., Permanent Marker (Apache License 2.0)
+Copyright 2020 The Poppins Project Authors (https://github.com/itfoundry/Poppins)
+Copyright 2014 The DM Type Project Authors, DM Serif Display
 
-Full license text: https://openfontlicense.org
+Full license text: https://openfontlicense.org and https://www.apache.org/licenses/LICENSE-2.0

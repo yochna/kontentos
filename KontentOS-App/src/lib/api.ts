@@ -906,12 +906,26 @@ Respond ONLY with pure JSON matching this exact structure:
     length?: 'full' | 'best';
     /** Cut retakes, filler words and stutters. */
     cleanup?: boolean;
+    /** A free-text edit brief: cuts, captions, fonts, animation, effects, sound. */
+    prompt?: string;
   }): Promise<PressJob> {
     const d = await json<{ data: PressJob }>(
       await fetch('/api/press', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(input),
+      }),
+    );
+    return d.data;
+  },
+
+  /** What a Magic Click prompt will do, before anything renders. */
+  async understandPrompt(prompt: string): Promise<{ changes: string[]; engine: string }> {
+    const d = await json<{ data: { changes: string[]; engine: string } }>(
+      await fetch('/api/press/understand', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ prompt }),
       }),
     );
     return d.data;
