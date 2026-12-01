@@ -24,6 +24,7 @@ import { captionTextWidth, readCaptionFontMetrics, type CaptionFontMetrics } fro
 import { generateSyntheticSfxWav } from '../src/utils/sfxBufferGenerator.js';
 import { srtTimestamp, vttTimestamp } from '../src/lib/captionFiles.js';
 import { planCleanup, wordsOutsideCuts, type CleanupPlan } from './reelCleanup.js';
+import { planCallouts, planStickers, type Callout } from './reelStickers.js';
 
 /** Caption and layout space. Captions are authored here and libass scales them to the output size. */
 export const REEL_WIDTH = 1080;
@@ -107,7 +108,17 @@ export interface ReelFinish {
   letterbox?: boolean;
   /** RGB-split glitch on cuts. */
   glitchCuts?: boolean;
+  /** Blur-through on cuts. */
+  blurCuts?: boolean;
+  /** Emoji stickers on matching words. */
+  stickers?: 'off' | 'normal' | 'lots';
+  /** Big cards for numbers ("$10K", "3 steps"). */
+  callouts?: boolean;
+  /** Closing call to action; '' turns it off. */
+  cta?: string;
 }
+
+export const DEFAULT_CTA = 'Follow for more';
 
 export const CAPTION_FONTS = {
   montserrat: { file: 'Montserrat_900Black.ttf', family: 'Montserrat Black', label: 'Montserrat Black', scale: 1 },
@@ -136,17 +147,17 @@ export const GRADES = {
 
 export const REEL_FINISHES: Record<string, ReelFinish> = {
   hook: {
-    id: 'hook', captions: 'bold', maxWords: 3, zoom: [1, 1.16, 1.3], maxShot: 2.6, minSilence: 0.26,
+    id: 'hook', stickers: 'normal', callouts: true, cta: DEFAULT_CTA, captions: 'bold', maxWords: 3, zoom: [1, 1.16, 1.3], maxShot: 2.6, minSilence: 0.26,
     flashCuts: false, hook: 'box', music: 'viral_pulse.mp3', musicGain: 0.14, grade: GRADES.bold, progressBar: true,
     shake: true, emphasisSfx: true,
   },
   montage: {
-    id: 'montage', captions: 'box', maxWords: 3, zoom: [1, 1.2, 1.34], maxShot: 2, minSilence: 0.22,
+    id: 'montage', stickers: 'normal', callouts: true, cta: DEFAULT_CTA, captions: 'box', maxWords: 3, zoom: [1, 1.2, 1.34], maxShot: 2, minSilence: 0.22,
     flashCuts: true, hook: 'box', music: 'upbeat_creator.mp3', musicGain: 0.18, grade: GRADES.viral, progressBar: true,
     shake: true, emphasisSfx: true,
   },
   explainer: {
-    id: 'explainer', captions: 'clean', maxWords: 4, zoom: [1, 1.12], maxShot: 4, minSilence: 0.34,
+    id: 'explainer', stickers: 'normal', callouts: true, captions: 'clean', maxWords: 4, zoom: [1, 1.12], maxShot: 4, minSilence: 0.34,
     flashCuts: false, hook: 'box', music: 'lofi_chill.mp3', musicGain: 0.1, grade: GRADES.clean, progressBar: true,
   },
   story: {
@@ -158,7 +169,7 @@ export const REEL_FINISHES: Record<string, ReelFinish> = {
     flashCuts: false, hook: 'serif', music: 'chill_tozen.mp3', musicGain: 0.08, grade: GRADES.documentary, progressBar: false,
   },
   product: {
-    id: 'product', captions: 'box', maxWords: 3, zoom: [1, 1.15, 1.28], maxShot: 3, minSilence: 0.3,
+    id: 'product', stickers: 'normal', callouts: true, cta: DEFAULT_CTA, captions: 'box', maxWords: 3, zoom: [1, 1.15, 1.28], maxShot: 3, minSilence: 0.3,
     flashCuts: true, hook: 'box', music: 'upbeat_creator.mp3', musicGain: 0.14, grade: GRADES.warm, progressBar: true,
     emphasisSfx: true,
   },
@@ -539,6 +550,15 @@ export interface CaptionsAssInput {
   accent: string;
   fonts: ReelFonts;
   hook?: string;
+  /** Number cards. */
+  callouts?: Callout[];
+  /** Closing call to action text. */
+  cta?: string | null;
+}
+
+/** When the closing call to action comes on, for a reel of this length. */
+export function ctaStart(duration: number): number {
+  return Math.max(duration * 0.55, duration - 2.6);
 }
 
 function boxHookFace(finish: ReelFinish, fonts: ReelFonts): ReelFace {
@@ -707,6 +727,31 @@ export function buildCaptionsAss(input: CaptionsAssInput): string {
     });
   });
 
+  // Number callouts: a card that bursts in above the captions.
+  for (const c of input.callouts ?? []) {
+    const size = 112;
+    const text = c.text;
+    const width = assTextWidth(text, size, fonts.heavy) + size * 0.8;
+    const height = size * 1.2;
+    const y = Math.round(REEL_HEIGHT * (finish.captionPosition === 'top' ? 0.62 : 0.25));
+    const bg = hex6(input.accent, REEL_ACCENT);
+    const anim = '\\fscx40\\fscy40\\frz-8\\t(0,140,\\fscx112\\fscy112\\frz3)\\t(140,230,\\fscx100\\fscy100\\frz0)\\fad(0,180)';
+    push(7, c.t, c.t + 1.4, 'Hook', `\\an5\\pos(${REEL_WIDTH / 2},${y})\\p1\\bord0\\shad0\\1c${assColour(bg)}${anim}`, roundedRect(width, height, size * 0.26));
+    push(8, c.t, c.t + 1.4, 'Hook', `\\an5\\pos(${REEL_WIDTH / 2},${y})\\fn${fonts.heavy.family}\\fs${size}\\bord0\\shad0\\1c${assColour(inkOn(bg))}${anim}`, assEscape(text));
+  }
+  // Closing call to action: a white pill that pops in for the last beat.
+  if (input.cta) {
+    const text = input.cta.toUpperCase();
+    const size = 78;
+    const width = assTextWidth(text, size, fonts.heavy) + size * 1.1;
+    const height = size * 1.6;
+    const y = Math.round(REEL_HEIGHT * 0.84);
+    const from = ctaStart(duration);
+    const anim = '\\fscx60\\fscy60\\t(0,160,\\fscx106\\fscy106)\\t(160,260,\\fscx100\\fscy100)';
+    push(9, from, duration, 'Hook', `\\an5\\pos(${REEL_WIDTH / 2 - 80},${y})\\p1\\bord0\\shad0\\1c&HFFFFFF&${anim}`, roundedRect(width, height, height / 2));
+    push(10, from, duration, 'Hook', `\\an5\\pos(${REEL_WIDTH / 2 - 80},${y})\\fn${fonts.heavy.family}\\fs${size}\\bord0\\shad0\\1c&H0F0B0B&${anim}`, assEscape(text));
+  }
+
   const shadowColour = '&H70000000';
   const style = (name: string, font: string, size: number, outline: number, shadow: number, borderColour = '&H00000000') =>
     `Style: ${name},${font},${size},&H00FFFFFF,&H00FFFFFF,${borderColour},${shadowColour},0,0,0,0,100,100,0,0,1,${outline},${shadow},5,0,0,0,1`;
@@ -752,6 +797,10 @@ export interface GraphInput {
   flashes: number[];
   /** Output-time RGB-split glitch hits. */
   glitches?: number[];
+  /** Output-time blur-through hits. */
+  blurs?: number[];
+  /** Sticker overlays: input index, when, where (centre, output pixels) and size. */
+  stickers?: { input: number; t: number; x: number; y: number; size: number; hold: number }[];
   /** Output-time camera-shake hits (emphasised words). */
   shakes?: number[];
   /** Output-time pop sounds and the input that carries the pop. */
@@ -863,11 +912,29 @@ export function buildFilterGraph(input: GraphInput): ReelGraph {
     const bar = even(H * 0.085);
     finishing.push(`drawbox=x=0:y=0:w=iw:h=${bar}:color=black:t=fill`, `drawbox=x=0:y=ih-${bar}:w=iw:h=${bar}:color=black:t=fill`);
   }
+  if (input.blurs?.length) {
+    finishing.push(`gblur=sigma=${Math.round(W / 60)}:enable='${input.blurs.map((t) => `between(t,${t3(t - 2 * FRAME)},${t3(t + 3 * FRAME)})`).join('+')}'`);
+  }
+  // Stickers sit on the graded picture, under the captions.
+  if (input.stickers?.length) {
+    parts.push(`[framed]${finishing.join(',')}[fx0]`);
+    finishing.length = 0;
+    finishing.push('null');
+    input.stickers.forEach((st, i) => {
+      const T = t3(st.t);
+      const p = `(t-${T})`;
+      // Pop in to 115%, settle to 100%, shrink away at the end.
+      const k = `if(lt(${p},0.14),0.2+${p}/0.14*0.95,if(lt(${p},0.26),1.15-(${p}-0.14)/0.12*0.15,if(gt(${p},${t3(st.hold - 0.16)}),max(0.05,1-(${p}-${t3(st.hold - 0.16)})/0.16),1)))`;
+      parts.push(`[${st.input}:v]format=rgba,scale=w='max(4,${st.size}*${k})':h='max(4,${st.size}*${k})':eval=frame[st${i}]`);
+      parts.push(`[fx${i}][st${i}]overlay=x='${st.x}-w/2':y='${st.y}-h/2+${Math.round(st.size * 0.04)}*sin(${p}*7)':eof_action=pass:format=auto[fx${i + 1}]`);
+    });
+    parts.push(`[fx${input.stickers.length}]null[framed2]`);
+  }
   if (input.flashes.length) {
     finishing.push(`drawbox=x=0:y=0:w=iw:h=ih:color=white@0.55:t=fill:enable='${input.flashes.map((t) => `between(t,${t3(t)},${t3(t + 2 * FRAME)})`).join('+')}'`);
   }
   if (input.captionsFile) finishing.push(`subtitles=filename=${input.captionsFile}:fontsdir=fonts`);
-  parts.push(`[framed]${finishing.join(',')}[graded]`);
+  parts.push(`[${input.stickers?.length ? 'framed2' : 'framed'}]${finishing.join(',')}[graded]`);
   if (finish.progressBar) {
     parts.push(`color=c=${hex6(input.accent, '#FFD43B').replace('#', '0x')}:s=${W}x${barH}:r=${REEL_FPS}:d=${t3(duration + 1)}[bar]`);
     parts.push(`[graded][bar]overlay=x='-W+W*t/${t3(duration)}':y=H-${barH}:shortest=1,format=yuv420p[vout]`);
@@ -1019,6 +1086,7 @@ export async function detectSilences(sourcePath: string, start: number, duration
 
 const FONT_DIR = path.join(process.cwd(), 'public', 'fonts', 'reel');
 const MUSIC_DIR = path.join(process.cwd(), 'public', 'audio', 'bgm');
+const STICKER_DIR = path.join(process.cwd(), 'public', 'stickers');
 const FONT_FILES = {
   heavy: 'Montserrat_900Black.ttf',
   sans: 'Inter_800ExtraBold.ttf',
@@ -1075,6 +1143,9 @@ export interface EditReport {
   stutters: number;
   retakes: number;
   reframed: boolean;
+  stickers?: number;
+  callouts?: number;
+  cta?: string | null;
 }
 
 export interface ComposeReelResult {
@@ -1116,10 +1187,22 @@ export async function composeReel(input: ComposeReelInput): Promise<ComposeReelR
   const cuts = shots.slice(1).map((shot) => shot.start);
   const flashes = finish.flashCuts ? cuts.filter((_, i) => i % 3 === 1) : [];
   const glitches = finish.glitchCuts ? cuts.filter((_, i) => i % 3 === 0) : [];
-  const whooshes = [...(finish.hook === 'box' && hook ? [0.12] : []), ...flashes, ...glitches].sort((x, y) => x - y);
+  const blurs = finish.blurCuts ? cuts.filter((_, i) => i % 3 === 2) : [];
+  const whooshes = [...(finish.hook === 'box' && hook ? [0.12] : []), ...flashes, ...glitches, ...blurs].sort((x, y) => x - y);
+  // The finishing layer: stickers on the words that earn them, number cards, and a closing CTA.
+  const cta = finish.cta && !finish.captionsOff && duration >= 6 ? finish.cta : null;
+  const ctaAt = cta ? ctaStart(duration) : duration;
+  const afterHook = hook && finish.hook !== 'none' ? Math.min(3.4, Math.max(1.6, duration * 0.28)) : 0.8;
+  const callouts = finish.callouts ? planCallouts(words, duration, { from: afterHook, until: ctaAt - 0.6 }) : [];
+  const stickerPlan = finish.stickers && finish.stickers !== 'off'
+    ? planStickers(words, duration, { density: finish.stickers, from: afterHook, until: ctaAt })
+        .filter((st) => !callouts.some((c) => Math.abs(c.t - st.t) < 1.6))
+    : [];
   const accents = emphasisTimes(words, finish).filter((t) => t > 0.4 && t < duration - 0.3).slice(0, 10);
   const shakes = finish.shake ? accents : [];
-  const pops = finish.emphasisSfx ? accents : [];
+  const pops = [...(finish.emphasisSfx ? accents : []), ...stickerPlan.map((st) => st.t), ...callouts.map((c) => c.t), ...(cta ? [ctaAt] : [])]
+    .sort((a, b) => a - b)
+    .filter((t, i, all) => i === 0 || t - all[i - 1] > 0.3);
   const fonts = await loadFonts();
   const outputCues = cuesForOutput(input.cues, keep, cleanup.cuts);
 
@@ -1131,7 +1214,7 @@ export async function composeReel(input: ComposeReelInput): Promise<ComposeReelR
     for (const file of new Set([...Object.values(FONT_FILES), ...Object.values(CAPTION_FONTS).map((f) => f.file)])) {
       await fs.promises.copyFile(path.join(FONT_DIR, file), path.join(tempDir, 'fonts', file)).catch(() => undefined);
     }
-    const ass = buildCaptionsAss({ words, duration, finish, accent, fonts, hook });
+    const ass = buildCaptionsAss({ words, duration, finish, accent, fonts, hook, callouts, cta });
     await fs.promises.writeFile(path.join(tempDir, 'captions.ass'), ass, 'utf8');
 
     const span = ['-ss', t3(input.span.start), '-t', t3(spanDuration)];
@@ -1155,9 +1238,28 @@ export async function composeReel(input: ComposeReelInput): Promise<ComposeReelR
       audioArgs.push('-i', 'pop.wav');
       popInput = nextInput++;
     }
+    // Sticker images ride in as extra inputs of the picture pass, each only for its own moment.
+    const W = size.width;
+    const H = size.height;
+    const stickerArgs: string[] = [];
+    const stickerInputs: NonNullable<GraphInput['stickers']> = [];
+    const stickerSize = Math.round(W * 0.3);
+    const stickerY = Math.round(H * (finish.captionPosition === 'top' ? 0.58 : 0.4));
+    const placed = stickerPlan.map((st) => ({ name: st.name, t: st.t, x: Math.round(W * (st.side === 'right' ? 0.74 : 0.26)), y: stickerY, size: stickerSize, hold: 1.5 }));
+    if (cta) {
+      const pillRight = (REEL_WIDTH / 2 - 80 + (assTextWidth(cta.toUpperCase(), 78, fonts.heavy) + 86) / 2) / REEL_WIDTH;
+      const ctaSize = Math.round(W * 0.2);
+      placed.push({ name: 'pointdown', t: ctaAt + 0.12, x: Math.min(Math.round(W * 0.92), Math.round(pillRight * W + ctaSize * 0.55)), y: Math.round(H * 0.84), size: ctaSize, hold: Math.max(0.6, duration - ctaAt - 0.12) });
+    }
+    for (const st of placed) {
+      const file = path.join(STICKER_DIR, `${st.name}.png`);
+      if (!fs.existsSync(file)) continue;
+      stickerArgs.push('-itsoffset', t3(st.t), '-loop', '1', '-framerate', String(REEL_FPS), '-t', t3(st.hold), '-i', file);
+      stickerInputs.push({ input: 2 + stickerInputs.length, t: st.t, x: st.x, y: st.y, size: st.size, hold: st.hold });
+    }
     const graph = buildFilterGraph({
       keep, shots, finish, accent, duration, source, musicInput, sfxInput, whooshes, flashes, glitches,
-      shakes, pops, popInput, subjectX,
+      shakes, pops, popInput, subjectX, blurs, stickers: stickerInputs,
       captionsFile: 'captions.ass', size,
     });
     await fs.promises.writeFile(path.join(tempDir, 'audio.txt'), graph.audioGraph, 'utf8');
@@ -1176,7 +1278,7 @@ export async function composeReel(input: ComposeReelInput): Promise<ComposeReelR
     // small server's memory holds; REEL_THREADS / REEL_PRESET tune it for bigger machines.
     const threads = String(Math.max(1, Math.min(8, Number(process.env.REEL_THREADS) || 2)));
     const args = ['ffmpeg', '-hide_banner', '-nostdin', '-loglevel', 'error', '-progress', 'pipe:1',
-      ...span, '-an', '-i', input.sourcePath, '-i', 'mix.wav',
+      ...span, '-an', '-i', input.sourcePath, '-i', 'mix.wav', ...stickerArgs,
       '-filter_complex_script', 'video.txt',
       '-map', graph.videoLabel, '-map', '1:a',
       '-t', t3(duration),
@@ -1220,6 +1322,9 @@ export async function composeReel(input: ComposeReelInput): Promise<ComposeReelR
         stutters: cleanup.stutters,
         retakes: cleanup.retakes,
         reframed: subjectX !== null && source.width / Math.max(1, source.height) > 1.15,
+        stickers: stickerInputs.filter((st) => st.t < ctaAt).length,
+        callouts: callouts.length,
+        cta,
       },
     };
   } catch (error) {

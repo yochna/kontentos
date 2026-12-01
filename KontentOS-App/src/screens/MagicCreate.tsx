@@ -78,6 +78,36 @@ function saveText(text: string, name: string, mime: string) {
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
+/** The parts of a finished reel's detail line that say what the edit did. */
+const EDIT_FACT = /cut$|^Reframed|added$|^Ends with/;
+const factIcon = (part: string) =>
+  /^Reframed/.test(part) ? 'crop_portrait' : /sticker/.test(part) ? 'add_reaction' : /callout/.test(part) ? 'pin' : /^Ends with/.test(part) ? 'campaign' : 'content_cut';
+
+/** The reel's opening beat, with its hook title, as a 9:16 cover image. */
+async function captureCover(url: string, at = 1.1): Promise<Blob | null> {
+  return new Promise((resolve) => {
+    const video = document.createElement('video');
+    video.muted = true;
+    video.playsInline = true;
+    video.preload = 'auto';
+    video.src = url;
+    const fail = () => resolve(null);
+    const timer = window.setTimeout(fail, 15_000);
+    video.onerror = () => { window.clearTimeout(timer); fail(); };
+    video.onloadeddata = () => { video.currentTime = Math.min(at, Math.max(0, (video.duration || 2) - 0.1)); };
+    video.onseeked = () => {
+      window.clearTimeout(timer);
+      const canvas = document.createElement('canvas');
+      canvas.width = video.videoWidth || 1080;
+      canvas.height = video.videoHeight || 1920;
+      const ctx = canvas.getContext('2d');
+      if (!ctx) return fail();
+      ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
+      canvas.toBlob((blob) => resolve(blob), 'image/jpeg', 0.92);
+    };
+  });
+}
+
 const slug = (text: string) => text.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 48) || 'reel';
 
 function splitCaption(caption: string): { body: string; tags: string[] } {
@@ -428,7 +458,7 @@ export default function MagicCreate() {
               <span>Get a reel worth posting.</span>
             </h1>
             <p className="mc-sub">
-              Upload your raw take. Retakes, ums and pauses come out, the shot is reframed to 9:16, and it gets captions, zooms and music. The carousel and caption come with it.
+              Upload your raw take and get a reel that is ready to post: retakes and ums cut, reframed to 9:16, animated captions, zooms, stickers, transitions, music and an ending call to action. The cover, carousel and caption come with it.
             </p>
 
             <div
@@ -481,6 +511,7 @@ export default function MagicCreate() {
             <ul className="mc-proof" aria-label="What Magic Click does">
               <li><Icon name="content_cut" size={16} /> Cuts retakes &amp; ums</li>
               <li><Icon name="crop_portrait" size={16} /> Reframes to 9:16</li>
+              <li><Icon name="add_reaction" size={16} /> Stickers &amp; CTA</li>
               <li><Icon name="zoom_in" size={16} /> Punch-in zooms</li>
               <li><Icon name="closed_caption" size={16} /> Word captions</li>
               <li><Icon name="music_note" size={16} /> Music &amp; SFX</li>
@@ -661,6 +692,8 @@ function Result({
       const files: ZipEntry[] = [];
       const res = await fetch(bundle.fileUrl);
       if (res.ok) files.push({ name: `${base}.mp4`, data: new Uint8Array(await res.arrayBuffer()) });
+      const cover = await captureCover(bundle.fileUrl);
+      if (cover) files.push({ name: `${base}-cover.jpg`, data: new Uint8Array(await cover.arrayBuffer()) });
       if (bundle.srt) files.push({ name: `${base}.srt`, data: enc.encode(bundle.srt) });
       if (bundle.vtt) files.push({ name: `${base}.vtt`, data: enc.encode(bundle.vtt) });
       files.push({ name: `${base}-caption.txt`, data: enc.encode(`${bundle.hook ? `${bundle.hook}\n\n` : ''}${caption}\n\n${hashtags}`.trim()) });
@@ -682,6 +715,19 @@ function Result({
     } finally {
       setZipping(false);
     }
+  };
+
+  const downloadCover = async () => {
+    const cover = await captureCover(bundle.fileUrl);
+    if (!cover) { notify.bad('The cover could not be captured. Try again once the reel has loaded.'); return; }
+    const url = URL.createObjectURL(cover);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `${base}-cover.jpg`;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1500);
   };
 
   const copy = async (text: string, what: string) => {
@@ -723,11 +769,11 @@ function Result({
         <div>
           <span className="mc-pill mc-pill-ok"><Icon name="check_circle" size={14} fill={1} /> Ready to publish</span>
           <h1 className="mc-result-title">{bundle.title || job.sourceTitle}</h1>
-          <p className="mc-sub">{styleName}{reelDetail ? ` · ${reelDetail.split(' · ').filter((part) => !/cut$|^Reframed/.test(part)).join(' · ')}` : ''}</p>
-          {reelDetail && /cut$|Reframed/m.test(reelDetail.split(' · ').join('\n')) && (
+          <p className="mc-sub">{styleName}{reelDetail ? ` · ${reelDetail.split(' · ').filter((part) => !EDIT_FACT.test(part)).join(' · ')}` : ''}</p>
+          {reelDetail && reelDetail.split(' · ').some((part) => EDIT_FACT.test(part)) && (
             <ul className="mc-edits" aria-label="What the edit did">
-              {reelDetail.split(' · ').filter((part) => /cut$|^Reframed/.test(part)).map((part) => (
-                <li key={part}><Icon name={/^Reframed/.test(part) ? 'crop_portrait' : 'content_cut'} size={14} /> {part}</li>
+              {reelDetail.split(' · ').filter((part) => EDIT_FACT.test(part)).map((part) => (
+                <li key={part}><Icon name={factIcon(part)} size={14} /> {part}</li>
               ))}
             </ul>
           )}
@@ -813,12 +859,15 @@ function Result({
             <div className="mc-files">
               <button type="button" className="mc-file mc-file--all" onClick={downloadAll} disabled={zipping}>
                 <Icon name={zipping ? 'hourglass_top' : 'folder_zip'} size={20} />
-                <div><strong>{zipping ? 'Packing…' : 'Download everything'}</strong><span>Reel, caption files, post copy and carousel text in one .zip</span></div>
+                <div><strong>{zipping ? 'Packing…' : 'Download everything'}</strong><span>Reel, cover image, caption files, post copy and carousel text in one .zip</span></div>
                 <Icon name="download" size={18} />
               </button>
               <a className="mc-file" href={bundle.fileUrl} download={`${base}.mp4`}>
                 <Icon name="movie" size={20} /><div><strong>Reel · MP4</strong><span>Vertical 9:16 · {pressTimecode(bundle.duration)} · {Math.max(1, Math.round(bundle.bytes / 1048576))} MB</span></div><Icon name="download" size={18} />
               </a>
+              <button type="button" className="mc-file" onClick={downloadCover}>
+                <Icon name="image" size={20} /><div><strong>Cover · JPG</strong><span>The opening frame with your hook, 9:16</span></div><Icon name="download" size={18} />
+              </button>
               {bundle.srt && (
                 <button type="button" className="mc-file" onClick={() => saveText(bundle.srt, `${base}.srt`, 'application/x-subrip')}>
                   <Icon name="subtitles" size={20} /><div><strong>Captions · SRT</strong><span>Timed to the finished cut</span></div><Icon name="download" size={18} />

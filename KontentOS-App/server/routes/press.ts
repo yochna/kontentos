@@ -731,6 +731,9 @@ export function describeEdit(r: EditReport): string[] {
   if (r.stutters) out.push(n(r.stutters, 'stutter', 'stutters'));
   if (r.pauses) out.push(n(r.pauses, 'pause', 'pauses'));
   if (r.reframed) out.push('Reframed on speaker');
+  if (r.stickers) out.push(`${r.stickers} sticker${r.stickers === 1 ? '' : 's'} added`);
+  if (r.callouts) out.push(`${r.callouts} number callout${r.callouts === 1 ? '' : 's'} added`);
+  if (r.cta) out.push(`Ends with “${r.cta}”`);
   return out;
 }
 

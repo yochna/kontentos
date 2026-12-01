@@ -43,7 +43,11 @@ export interface ReelTweaks {
   grain?: boolean;
   vignette?: boolean;
   letterbox?: boolean;
-  transition?: 'flash' | 'glitch' | 'none';
+  transition?: 'flash' | 'glitch' | 'blur' | 'none';
+  stickers?: 'off' | 'normal' | 'lots';
+  callouts?: boolean;
+  /** Closing call to action; '' removes it. */
+  cta?: string;
   /** Most words on screen at once (1-6). */
   wordsPerLine?: number;
 }
@@ -86,7 +90,10 @@ export function cleanTweaks(raw: unknown): ReelTweaks {
   if (typeof t.animation === 'string' && ANIMS.has(t.animation)) out.animation = t.animation as CaptionAnim;
   if (typeof t.textColor === 'string' && /^#[0-9a-fA-F]{6}$/.test(t.textColor)) out.textColor = t.textColor.toUpperCase();
   if (t.hookStyle === 'box' || t.hookStyle === 'serif' || t.hookStyle === 'none') out.hookStyle = t.hookStyle;
-  if (t.transition === 'flash' || t.transition === 'glitch' || t.transition === 'none') out.transition = t.transition;
+  if (t.transition === 'flash' || t.transition === 'glitch' || t.transition === 'blur' || t.transition === 'none') out.transition = t.transition;
+  if (t.stickers === 'off' || t.stickers === 'normal' || t.stickers === 'lots') out.stickers = t.stickers;
+  if (typeof t.callouts === 'boolean') out.callouts = t.callouts;
+  if (typeof t.cta === 'string') out.cta = t.cta.replace(/[\u{1F000}-\u{1FFFF}\u{2600}-\u{27BF}\u{FE0F}]/gu, '').replace(/\s+/g, ' ').trim().slice(0, 34);
   if (typeof t.wordsPerLine === 'number' && Number.isFinite(t.wordsPerLine)) out.wordsPerLine = Math.round(Math.min(6, Math.max(1, t.wordsPerLine)));
   return out;
 }
@@ -95,7 +102,10 @@ export function cleanTweaks(raw: unknown): ReelTweaks {
 export function parseInstruction(text: string): ReelTweaks {
   const t: ReelTweaks = {};
   const hookMatch = /(?:hook|title|headline)\s*(?:to|:|=|says?|reads?)\s*["“]?([^"”\n]{3,90})["”]?/i.exec(text);
-  const rest = hookMatch ? text.replace(hookMatch[0], ' ') : text;
+  const ctaMatch = /\b(?:cta|call to action|end (?:card|with|on))\s*(?:to|:|=|says?|reads?)?\s*["“]([^"”\n]{3,34})["”]/i.exec(text)
+    ?? /\b(?:cta|call to action)\s*(?::|=|says?|reads?)\s*([^.,;\n]{3,34})/i.exec(text);
+  let rest = hookMatch ? text.replace(hookMatch[0], ' ') : text;
+  if (ctaMatch) rest = rest.replace(ctaMatch[0], ' ');
   if (hookMatch) t.hook = hookMatch[1].trim();
   const clauses = rest
     .split(/[,.;\n]+|\s+(?:and|then|also|plus|but)\s+(?=(?:no|remove|add|make|more|less|bigger|smaller|put|use|change|turn|without|with|faster|slower|louder|quieter|lo-?fi|black|warm|cinematic|captions?|music|zoom))/i)
@@ -103,6 +113,7 @@ export function parseInstruction(text: string): ReelTweaks {
     .filter(Boolean);
   for (const clause of clauses) Object.assign(t, parseClause(clause));
   if (hookMatch) t.hook = hookMatch[1].trim();
+  if (ctaMatch) t.cta = ctaMatch[1].trim();
   return t;
 }
 
@@ -194,8 +205,17 @@ function parseClause(text: string): ReelTweaks {
   if (has(/\b(no|without|remove)\b[^.]*\b(letterbox|black bars|cinema bars)\b/)) t.letterbox = false;
   else if (has(/\bletterbox(ed)?\b|\b(black|cinematic|cinema|movie) bars\b|\bwidescreen\b/)) t.letterbox = true;
   if (has(/\bglitch(y|es)?\b|\brgb (split|shift)\b|\bchromatic\b|\bvhs\b/)) t.transition = 'glitch';
+  else if (has(/\bblur(red|ry)? (transitions?|cuts?)\b|\bblur[- ]through\b|\b(transitions?|cuts?) (with|in) blur\b/)) t.transition = 'blur';
   else if (has(/\b(no|without|remove)\b[^.]*\btransitions?\b|\bhard cuts\b|\bclean cuts\b/)) t.transition = 'none';
   else if (has(/\bflash(es)?\b|\bwhite flash\b/) && !has(/\b(no|without|remove)\b[^.]*\bflash/)) t.transition = 'flash';
+
+  if (has(/\b(no|without|remove|hide)\b[^.]*\b(stickers?|emojis?|emoji)\b/)) t.stickers = 'off';
+  else if (has(/\b(lots of|many|more|loads of|tons of|plenty of)\b[^.]*\b(stickers?|emojis?|emoji)\b/)) t.stickers = 'lots';
+  else if (has(/\b(stickers?|emojis?|emoji)\b/)) t.stickers = 'normal';
+  if (has(/\b(no|without|remove)\b[^.]*\b(number|numbers|stat|stats)\b[^.]*\b(callouts?|cards?|pop-?ups?)\b|\bno callouts?\b/)) t.callouts = false;
+  else if (has(/\b(number|numbers|stat|stats)\b[^.]*\b(callouts?|cards?|pop-?ups?)\b|\bcallouts?\b/)) t.callouts = true;
+  if (has(/\b(no|without|remove|skip)\b[^.]*\b(cta|call to action|follow (card|button|prompt)|end card|ending card)\b/)) t.cta = '';
+  else if (has(/\b(add|with|end with|end on)\b[^.]*\b(cta|call to action|follow (card|button|prompt)|end card)\b|\bfollow for more\b/)) t.cta = 'Follow for more';
 
   if (has(/\b(boxed|box) (hook|title|headline)\b|\b(hook|title|headline)\b[^.]*\bin a box\b/)) t.hookStyle = 'box';
   else if (has(/\b(serif|elegant|italic)\b[^.]*\b(hook|title|headline)\b|\b(hook|title|headline)\b[^.]*\b(serif|elegant|italic)\b/)) t.hookStyle = 'serif';
@@ -233,7 +253,10 @@ textColor: "#RRGGBB" (resting caption colour; accent is the spoken-word highligh
 wordsPerLine: integer 1-6
 hookStyle: "box" | "serif" | "none"
 grain, vignette, letterbox: boolean
-transition: "flash" | "glitch" | "none" (effect on cuts)
+transition: "flash" | "glitch" | "blur" | "none" (effect on cuts)
+stickers: "off" | "normal" | "lots" (animated emoji stickers on matching words)
+callouts: boolean (big on-screen cards for numbers like "$10K" or "3 steps")
+cta: string (closing call to action shown at the end, max 34 chars, e.g. "Follow for part 2"; "" removes it)
 cleanup: boolean (true cuts retakes, um/uh fillers and stutters; false keeps everything said)
 Request: `;
 
@@ -294,7 +317,10 @@ export function describeTweaks(t: ReelTweaks): string[] {
   if (t.grain !== undefined) out.push(t.grain ? 'Film grain' : 'No grain');
   if (t.vignette !== undefined) out.push(t.vignette ? 'Vignette' : 'No vignette');
   if (t.letterbox !== undefined) out.push(t.letterbox ? 'Cinema bars' : 'No cinema bars');
-  if (t.transition) out.push(t.transition === 'glitch' ? 'Glitch transitions' : t.transition === 'flash' ? 'Flash transitions' : 'Clean cuts');
+  if (t.transition) out.push(t.transition === 'glitch' ? 'Glitch transitions' : t.transition === 'flash' ? 'Flash transitions' : t.transition === 'blur' ? 'Blur transitions' : 'Clean cuts');
+  if (t.stickers) out.push(t.stickers === 'off' ? 'No stickers' : t.stickers === 'lots' ? 'Lots of stickers' : 'Emoji stickers');
+  if (t.callouts !== undefined) out.push(t.callouts ? 'Number callouts' : 'No number callouts');
+  if (t.cta !== undefined) out.push(t.cta ? `Ends with “${t.cta}”` : 'No call to action');
   return out;
 }
 
@@ -342,6 +368,10 @@ export function applyTweaks(base: ReelFinish, t: ReelTweaks = {}): ReelFinish {
   if (t.transition) {
     f.flashCuts = t.transition === 'flash';
     f.glitchCuts = t.transition === 'glitch';
+    f.blurCuts = t.transition === 'blur';
   }
+  if (t.stickers) f.stickers = t.stickers;
+  if (t.callouts !== undefined) f.callouts = t.callouts;
+  if (t.cta !== undefined) f.cta = t.cta;
   return f;
 }
