@@ -670,6 +670,8 @@ Respond ONLY with pure JSON matching this exact structure:
     /** False when the server only produced placeholder cues, which it deliberately does not store. */
     persisted?: boolean;
     segments: Array<{ id: number; start: string | number; end: string | number; text: string }>;
+    /** When nothing was transcribed: why each speech attempt failed. */
+    attempts?: string[];
   }> {
     const res = await fetch('/api/transcribe', {
       method: 'POST',
@@ -687,7 +689,7 @@ Respond ONLY with pure JSON matching this exact structure:
       (err as any).code = d.error;
       throw err;
     }
-    return d.data;
+    return { ...d.data, attempts: Array.isArray(d.attempts) ? d.attempts : undefined };
   },
 
   /**

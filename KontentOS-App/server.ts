@@ -633,6 +633,9 @@ async function createApp() {
       let usedSource = 'auto_speech_cadence';
       let isFallback = false;
       let speech: ExtractedSpeech | null = null;
+      // Why each speech attempt did not produce a transcript, returned with the fallback so a failure
+      // can be diagnosed from the browser instead of guessed at.
+      const attempts: string[] = [];
 
       // Attempt Google Gemini Multimodal STT
       if (activeApiKey) {
@@ -662,7 +665,9 @@ async function createApp() {
             });
             if (speech) {
               mediaBuffer = speech.audio;
-              mimeType = 'audio/mp3';
+              mimeType = speech.mimeType;
+            } else {
+              attempts.push('audio extraction: no audio track could be read');
             }
           }
 
@@ -779,6 +784,7 @@ Output valid JSON:
                   if (directText && typeof directText === 'string') extractedText = directText;
                 }
 
+                if (!extractedText.trim()) attempts.push(`${model}: empty answer`);
                 if (extractedText && extractedText.trim()) {
                   let parsed: any = null;
                   try {
@@ -805,11 +811,13 @@ Output valid JSON:
                     usedSource = `gemini_multimodal_${model}`;
                     break;
                   } else if (isEmptySpeechEnvelope(parsed)) {
+                    attempts.push(`${model}: reported no speech`);
                     // The model looked at the take and reported no speech. That is an answer, and it
                     // is not a transcript: keep trying, then fall through to the unsaved scaffold.
                     console.warn(`[KontentOS AI CC] ${model} found no speech in "${video.title}".`);
                     continue;
                   } else if (!isSpokenTextUsable(extractedText)) {
+                    attempts.push(`${model}: answered about the job, not the audio`);
                     console.warn(
                       `[KontentOS AI CC] ${model} answered about the job instead of the take; not stored:`,
                       extractedText.trim().slice(0, 90)
@@ -851,6 +859,7 @@ Output valid JSON:
                 }
               } catch (mErr: any) {
                 const errMsg = mErr?.message || '';
+                attempts.push(`${model}: ${errMsg.replace(/key=[^&\s]+/gi, 'key=…').slice(0, 160) || 'failed'}`);
                 const isKeyError = errMsg.includes('API_KEY_INVALID') || errMsg.includes('API key not valid');
                 console.warn(
                   `[KontentOS AI CC] Model ${model} failed${isKeyError ? ' (API key rejected)' : ''}, trying next candidate:`,
@@ -860,6 +869,7 @@ Output valid JSON:
             }
           }
         } catch (geminiErr: any) {
+          attempts.push(`speech step: ${String(geminiErr?.message || 'failed').slice(0, 160)}`);
           console.warn('[KontentOS AI CC] Gemini STT error, falling back to auto-cadence:', geminiErr?.message);
         }
       }
@@ -913,6 +923,7 @@ Output valid JSON:
         },
         source: usedSource,
         persisted: !isFallback,
+        ...(isFallback ? { attempts: activeApiKey ? (attempts.length ? attempts : ['no audio file was found for this clip']) : ['no speech engine key on this server'] } : {}),
         message: usedSource.startsWith('gemini')
           ? `Transcribed audio via Gemini LLM (${usedSource})`
           : `No speech-to-text available, so these ${segments.length} cues are placeholder copy for layout only — they are not your words and are not saved.`,
