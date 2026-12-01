@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import PromptComposer from './PromptComposer';
+import { lookForPrompt } from '@/lib/promptBuilder';
 import type React from 'react';
 import { Icon } from '@/lib/icons';
 import { api } from '@/lib/api';
@@ -90,11 +91,17 @@ export default function MagicCreate() {
   const [videoId, setVideoId] = useState<string>('');
   const [file, setFile] = useState<File | null>(null);
   const [localPreview, setLocalPreview] = useState<string>('');
-  const [look, setLook] = useState<PressStyleId>('hook');
+  const [pickedLook, setLook] = useState<PressStyleId>('hook');
+  const [lookChosen, setLookChosen] = useState(false);
+  const [showLooks, setShowLooks] = useState(false);
   const [music, setMusic] = useState(true);
   const [length, setLength] = useState<'full' | 'best'>('full');
   const [cleanup, setCleanup] = useState(true);
   const [prompt, setPrompt] = useState('');
+  // With a prompt, the look is only a base for what the prompt leaves out: picked from the prompt
+  // unless the creator chose one themselves.
+  const directing = prompt.trim().length > 0;
+  const look: PressStyleId = directing && !lookChosen ? (lookForPrompt(prompt) as PressStyleId) : pickedLook;
   const [phase, setPhase] = useState<Phase>({ kind: 'pick' });
   const [job, setJob] = useState<PressJob | null>(null);
   const [script, setScript] = useState('');
@@ -368,7 +375,7 @@ export default function MagicCreate() {
   return (
     <div className="mc-root">
       {phase.kind === 'done' && job?.bundle ? (
-        <Result job={job} editing={editing} onRemix={remix} onNew={reset} onRestyle={(id) => { setLook(id); reset(); }} />
+        <Result job={job} editing={editing} onRemix={remix} onNew={reset} onRestyle={(id) => { setLook(id); setLookChosen(true); reset(); }} />
       ) : working || phase.kind === 'failed' || phase.kind === 'script' ? (
         <div className="mc-wrap">
           <section className="mc-stage-panel">
@@ -485,8 +492,20 @@ export default function MagicCreate() {
           <section className="mc-looks-section" aria-labelledby="mc-looks-title" data-tour="press-style">
             <div className="mc-looks-head">
               <div>
-                <h2 id="mc-looks-title">Choose a look</h2>
-                <p>Every example below was edited by Magic Click. Hover to play.</p>
+                {directing ? (
+                  <>
+                    <h2 id="mc-looks-title">Your prompt is directing the edit</h2>
+                    <p>
+                      Base look: <strong className="text-ink">{lookCard?.name}</strong>{lookChosen ? '' : ' (picked from your prompt)'}. It only fills in what your prompt leaves out.{' '}
+                      <button type="button" className="mc-link-inline" onClick={() => setShowLooks((v) => !v)}>{showLooks ? 'Hide looks' : 'Change'}</button>
+                    </p>
+                  </>
+                ) : (
+                  <>
+                    <h2 id="mc-looks-title">Choose a look</h2>
+                    <p>Every example below was edited by Magic Click. Hover to play. Or skip this and direct the edit with a prompt above.</p>
+                  </>
+                )}
               </div>
               <div className="mc-opts">
                 <div className="mc-seg" role="radiogroup" aria-label="Reel length">
@@ -505,11 +524,13 @@ export default function MagicCreate() {
                 </label>
               </div>
             </div>
-            <div className="mc-looks" role="radiogroup" aria-label="Edit style">
-              {LOOKS.map((item) => (
-                <LookTile key={item.id} item={item} selected={look === item.id} onSelect={() => setLook(item.id)} />
-              ))}
-            </div>
+            {(!directing || showLooks) && (
+              <div className="mc-looks" role="radiogroup" aria-label="Edit style">
+                {LOOKS.map((item) => (
+                  <LookTile key={item.id} item={item} selected={look === item.id} onSelect={() => { setLook(item.id); setLookChosen(true); }} />
+                ))}
+              </div>
+            )}
           </section>
 
 
@@ -520,8 +541,8 @@ export default function MagicCreate() {
             </span>
             <span className="mc-float__sep" aria-hidden />
             <span className="mc-float__item">
-              <Icon name="style" size={17} />
-              <span>{lookCard?.name}{music ? ' + music' : ''}{prompt.trim() ? ' + your prompt' : ''}</span>
+              <Icon name={directing ? 'tune' : 'style'} size={17} />
+              <span>{directing ? 'Your prompt' : lookCard?.name}{music ? ' + music' : ''}</span>
             </span>
             <button type="button" className="mc-btn mc-btn-magic" onClick={ready ? go : () => inputRef.current?.click()}>
               {ready ? 'Generate reel' : 'Upload a clip'}

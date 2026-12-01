@@ -9,11 +9,14 @@ export interface EditPrompt {
   for: string;
   tags: string[];
   prompt: string;
+  /** The base look it is written for. */
+  look: 'hook' | 'montage' | 'explainer' | 'story' | 'documentary' | 'product';
 }
 
 export const PROMPT_LIBRARY: EditPrompt[] = [
   {
     id: 'retention',
+    look: 'hook',
     name: 'High-retention talking head',
     for: 'Advice, hot takes, business tips',
     tags: ['Tight cuts', 'Montserrat', 'Pop', 'Flash'],
@@ -22,6 +25,7 @@ export const PROMPT_LIBRARY: EditPrompt[] = [
   },
   {
     id: 'storytime',
+    look: 'story',
     name: 'Cinematic storytime',
     for: 'Personal stories, journeys, emotional moments',
     tags: ['Serif', 'Fade', 'Grain', 'Cinema bars'],
@@ -30,6 +34,7 @@ export const PROMPT_LIBRARY: EditPrompt[] = [
   },
   {
     id: 'podcast',
+    look: 'explainer',
     name: 'Podcast clip',
     for: 'Interviews, conversations, long talks',
     tags: ['Inter', 'Slide', 'Green highlight', 'No music'],
@@ -38,6 +43,7 @@ export const PROMPT_LIBRARY: EditPrompt[] = [
   },
   {
     id: 'product',
+    look: 'product',
     name: 'Product demo',
     for: 'Launches, reviews, unboxings',
     tags: ['Poppins', 'Boxed', 'Bounce', 'Warm'],
@@ -46,6 +52,7 @@ export const PROMPT_LIBRARY: EditPrompt[] = [
   },
   {
     id: 'vlog',
+    look: 'story',
     name: 'Aesthetic vlog',
     for: 'Day in the life, travel, lifestyle',
     tags: ['Playfair', 'Lowercase', 'Grain', 'Lo-fi'],
@@ -54,6 +61,7 @@ export const PROMPT_LIBRARY: EditPrompt[] = [
   },
   {
     id: 'explainer',
+    look: 'explainer',
     name: 'Clear explainer',
     for: 'Tutorials, how-tos, education',
     tags: ['Inter', 'Bottom', 'Blue highlight', 'Pop'],
@@ -62,6 +70,7 @@ export const PROMPT_LIBRARY: EditPrompt[] = [
   },
   {
     id: 'retro',
+    look: 'montage',
     name: 'Retro VHS',
     for: 'Throwbacks, music, nostalgia edits',
     tags: ['Anton', 'Typewriter', 'Glitch', 'Grain'],
@@ -70,6 +79,7 @@ export const PROMPT_LIBRARY: EditPrompt[] = [
   },
   {
     id: 'hype',
+    look: 'montage',
     name: 'Gaming hype',
     for: 'Gaming, sports, reactions',
     tags: ['Bangers', '1 word', 'Bounce', 'Glitch'],
@@ -78,6 +88,7 @@ export const PROMPT_LIBRARY: EditPrompt[] = [
   },
   {
     id: 'minimal',
+    look: 'documentary',
     name: 'Clean and minimal',
     for: 'Brands, quotes, calm content',
     tags: ['Bebas Neue', 'Static', 'No music', 'Original'],
@@ -86,6 +97,7 @@ export const PROMPT_LIBRARY: EditPrompt[] = [
   },
   {
     id: 'handwritten',
+    look: 'explainer',
     name: 'Handwritten notes',
     for: 'Creators who teach, journaling, study tips',
     tags: ['Marker', 'Typewriter', 'Captions top', 'Lo-fi'],

@@ -397,3 +397,6 @@
 .mc-pcard__sample { position: absolute; top: 12px; right: 14px; font-size: 20px; line-height: 1; color: var(--ink-dim); }
 .mc-composer .mc-pcard strong { padding-right: 34px; }
 .mc-builder__groups { flex-wrap: wrap; overflow: visible; }
+
+.mc-link-inline { padding: 0; font: inherit; font-weight: 500; color: var(--ink); text-decoration: underline; text-underline-offset: 3px; }
+.mc-link-inline:hover { color: var(--accent); }

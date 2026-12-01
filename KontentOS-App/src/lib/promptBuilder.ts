@@ -1,3 +1,4 @@
+import { PROMPT_LIBRARY } from './promptLibrary';
 /** Prompt builder chips: phrases the edit parser understands, grouped by what they control. */
 
 export interface Chip { label: string; phrase: string; font?: string }
@@ -109,4 +110,26 @@ export function toggleChip(prompt: string, group: Group, chip: Chip): string {
   let next = prompt;
   if (group.exclusive) for (const other of group.chips) if (other !== chip) next = removePhrase(next, other.phrase);
   return addPhrase(next, chip.phrase);
+}
+
+export type BaseLook = 'hook' | 'montage' | 'explainer' | 'story' | 'documentary' | 'product';
+
+/**
+ * The base look a prompt implies. The prompt overrides the look anyway; the base only fills in
+ * what the prompt does not mention (grade, music, caption style), so it should match the mood.
+ */
+export function lookForPrompt(prompt: string): BaseLook {
+  const s = prompt.toLowerCase();
+  // A pro prompt (even one with chips added after it) keeps the look it was written for.
+  const pro = PROMPT_LIBRARY.find((item) => s.startsWith(item.prompt.toLowerCase().slice(0, 48)));
+  if (pro) return pro.look;
+  const rules: [RegExp, BaseLook][] = [
+    [/\b(product|demo|unbox|review|launch|shop|sell)/, 'product'],
+    [/\b(documentary|observational|interview|calm)\b/, 'documentary'],
+    [/\b(cinematic|storytime|story|moody|aesthetic|vlog|serif|elegant|film grain|cinema bars)\b/, 'story'],
+    [/\b(explain|explainer|tutorial|how-?to|teach|educat|podcast|lesson)/, 'explainer'],
+    [/\b(hype|gaming|montage|energetic|high energy|glitch|fastest|beat)\b/, 'montage'],
+  ];
+  for (const [re, look] of rules) if (re.test(s)) return look;
+  return 'hook';
 }
