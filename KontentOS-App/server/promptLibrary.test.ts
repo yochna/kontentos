@@ -92,3 +92,17 @@ describe('filters', () => {
     expect(parseInstruction('analog film look').grade).toBe('film');
   });
 });
+
+describe('general asks', () => {
+  it('turns "make it reel ready" into the full package', () => {
+    const t = parseInstruction('apply filter, apply animation, effect, stickers and make it reel ready so that it can directly be posted as a reel');
+    expect(t).toMatchObject({ grade: 'crisp', animation: 'pop', transition: 'zoom', motion: true, shake: true, sfx: true, stickers: 'normal', callouts: true, cta: 'Follow for more', cleanup: true, progressBar: true, music: true });
+  });
+  it('lets named choices win over the defaults', () => {
+    expect(parseInstruction('reel ready, golden hour filter, bounce animation, no music')).toMatchObject({ grade: 'golden', animation: 'bounce', music: false });
+  });
+  it('respects "no effects" and stays quiet on specific asks', () => {
+    expect(describeTweaks(parseInstruction('no effects'))).toEqual([]);
+    expect(parseInstruction('bigger captions').grade).toBeUndefined();
+  });
+});
