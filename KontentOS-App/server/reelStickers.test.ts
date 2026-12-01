@@ -68,3 +68,43 @@ describe('finishing layer in the render', () => {
     expect(reelFinish('story').stickers).toBeUndefined();
   });
 });
+
+import { zoomExpression } from './reelComposer.js';
+
+describe('smooth cuts', () => {
+  const evalAt = (expr: string, it: number) =>
+    // A tiny evaluator for the subset zoomExpression emits.
+    Function('it', 'gte', 'lt', 'clip', 'max', 'pow', `return ${expr};`)(
+      it, (a: number, b: number) => (a >= b ? 1 : 0), (a: number, b: number) => (a < b ? 1 : 0),
+      (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v)), Math.max, Math.pow);
+
+  it('eases between framings instead of snapping, and drifts within a shot', () => {
+    const finish = { ...reelFinish('hook'), zoomCuts: false };
+    const shots = [{ start: 0, end: 2, level: 0 }, { start: 2, end: 4, level: 1 }];
+    const z = zoomExpression(shots, finish);
+    const before = evalAt(z, 1.99);
+    const atCut = evalAt(z, 2.0);
+    const settled = evalAt(z, 2.3);
+    expect(Math.abs(atCut - before)).toBeLessThan(0.01);
+    expect(settled).toBeGreaterThan(1.15);
+    expect(evalAt(z, 0.5)).toBeGreaterThan(evalAt(z, 0.1));
+  });
+
+  it('starts a zoom transition punched in and settles', () => {
+    const shots = [{ start: 0, end: 2, level: 0 }, { start: 2, end: 4, level: 0 }];
+    const z = zoomExpression(shots, reelFinish('hook'), [2]);
+    expect(evalAt(z, 2.0)).toBeGreaterThan(1.13);
+    expect(evalAt(z, 2.4)).toBeLessThan(1.05);
+  });
+
+  it('fades every audio piece in and out', () => {
+    const g = buildFilterGraph({
+      keep: [{ start: 0, end: 3 }, { start: 3.5, end: 6 }], shots: [{ start: 0, end: 5.5, level: 0 }], finish: reelFinish('hook'),
+      accent: '#FF7A1A', duration: 5.5, source: { width: 1080, height: 1920, hasAudio: true }, musicInput: null, sfxInput: null,
+      whooshes: [], flashes: [], captionsFile: null,
+    });
+    expect(g.audioGraph.match(/afade=t=in/g)?.length).toBe(2);
+    expect(g.audioGraph).toContain('concat=n=2:v=0:a=1');
+    expect(g.videoGraph).toContain('zoompan=');
+  });
+});

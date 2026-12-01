@@ -110,6 +110,10 @@ export interface ReelFinish {
   glitchCuts?: boolean;
   /** Blur-through on cuts. */
   blurCuts?: boolean;
+  /** Eased zoom-in transition on cuts. */
+  zoomCuts?: boolean;
+  /** Slow camera drift within shots (default on). */
+  motion?: boolean;
   /** Emoji stickers on matching words. */
   stickers?: 'off' | 'normal' | 'lots';
   /** Big cards for numbers ("$10K", "3 steps"). */
@@ -147,7 +151,7 @@ export const GRADES = {
 
 export const REEL_FINISHES: Record<string, ReelFinish> = {
   hook: {
-    id: 'hook', stickers: 'normal', callouts: true, cta: DEFAULT_CTA, captions: 'bold', maxWords: 3, zoom: [1, 1.16, 1.3], maxShot: 2.6, minSilence: 0.26,
+    id: 'hook', zoomCuts: true, stickers: 'normal', callouts: true, cta: DEFAULT_CTA, captions: 'bold', maxWords: 3, zoom: [1, 1.16, 1.3], maxShot: 2.6, minSilence: 0.26,
     flashCuts: false, hook: 'box', music: 'viral_pulse.mp3', musicGain: 0.14, grade: GRADES.bold, progressBar: true,
     shake: true, emphasisSfx: true,
   },
@@ -169,7 +173,7 @@ export const REEL_FINISHES: Record<string, ReelFinish> = {
     flashCuts: false, hook: 'serif', music: 'chill_tozen.mp3', musicGain: 0.08, grade: GRADES.documentary, progressBar: false,
   },
   product: {
-    id: 'product', stickers: 'normal', callouts: true, cta: DEFAULT_CTA, captions: 'box', maxWords: 3, zoom: [1, 1.15, 1.28], maxShot: 3, minSilence: 0.3,
+    id: 'product', zoomCuts: true, stickers: 'normal', callouts: true, cta: DEFAULT_CTA, captions: 'box', maxWords: 3, zoom: [1, 1.15, 1.28], maxShot: 3, minSilence: 0.3,
     flashCuts: true, hook: 'box', music: 'upbeat_creator.mp3', musicGain: 0.14, grade: GRADES.warm, progressBar: true,
     emphasisSfx: true,
   },
@@ -799,6 +803,8 @@ export interface GraphInput {
   glitches?: number[];
   /** Output-time blur-through hits. */
   blurs?: number[];
+  /** Output-time zoom transitions. */
+  zoomHits?: number[];
   /** Sticker overlays: input index, when, where (centre, output pixels) and size. */
   stickers?: { input: number; t: number; x: number; y: number; size: number; hold: number }[];
   /** Output-time camera-shake hits (emphasised words). */
@@ -816,15 +822,38 @@ export interface GraphInput {
 const even = (value: number) => Math.max(2, Math.round(value / 2) * 2);
 const t3 = (value: number) => value.toFixed(3);
 
-function betweenAny(ranges: Range[]): string {
-  if (!ranges.length) return '0';
-  return ranges.map((r) => `between(t,${t3(r.start)},${t3(Math.max(r.start, r.end - FRAME / 2))})`).join('+');
-}
-
-/** Video framing for one zoom level of a W x H frame (crop centred, biased up toward faces). */
-function zoomCrop(level: number, width: number, height: number): string {
-  if (level <= 1.001) return '';
-  return `crop=${even(width / level)}:${even(height / level)}:(iw-ow)/2:(ih-oh)*0.42,scale=${width}:${height}:flags=lanczos,setsar=1`;
+/**
+ * The camera's zoom over the reel, as one FFmpeg expression of the output time `it`.
+ * Each shot sits at its level and drifts 3.5% in or out; a change of level eases over 0.16s with a
+ * smoothstep instead of snapping; a zoom transition starts 14% in and settles over a quarter second.
+ */
+export function zoomExpression(shots: Shot[], finish: ReelFinish, zoomHits: number[] = []): string {
+  const levels = finish.zoom;
+  const drift = finish.motion === false ? 0 : 0.035;
+  const ease = 0.16;
+  const terms: string[] = [];
+  let prevEnd = levels[shots[0]?.level ?? 0] ?? 1;
+  shots.forEach((shot, i) => {
+    const L = levels[shot.level] ?? 1;
+    const len = Math.max(0.2, shot.end - shot.start);
+    const inward = i % 2 === 0;
+    const a = inward ? L : L * (1 + drift);
+    const b = inward ? L * (1 + drift) : L;
+    const p = `(it-${t3(shot.start)})`;
+    const base = `(${a.toFixed(4)}+${(b - a).toFixed(4)}*${p}/${t3(len)})`;
+    const gap = prevEnd - a;
+    let z = base;
+    if (i > 0 && Math.abs(gap) > 0.004) {
+      const u = `clip(${p}/${ease},0,1)`;
+      z = `(${base}+${gap.toFixed(4)}*(1-${u}*${u}*(3-2*${u})))`;
+    }
+    if (zoomHits.some((t) => Math.abs(t - shot.start) < FRAME)) {
+      z = `${z}*(1+0.14*pow(max(0,1-${p}/0.26),2))`;
+    }
+    terms.push(`gte(it,${t3(shot.start)})*lt(it,${t3(i === shots.length - 1 ? shot.end + 10 : shot.end)})*${z}`);
+    prevEnd = b;
+  });
+  return terms.length ? `max(1,${terms.join('+')})` : '1';
 }
 
 export interface ReelGraph {
@@ -854,22 +883,18 @@ export function buildFilterGraph(input: GraphInput): ReelGraph {
 
   parts.push(`[0:v]fps=${REEL_FPS},select='${keepExpr}',setpts=N/${REEL_FPS}/TB,setsar=1[kept]`);
 
-  const levels = finish.zoom;
-  const usedLevels = [...new Set(shots.map((s) => s.level))].filter((l) => l > 0 && levels[l] > 1.001);
+  // One continuous camera: every shot eases into its framing and keeps drifting, and zoom
+  // transitions settle in from a punch. Rendered by zoompan on a 2x frame so slow moves stay smooth.
+  const zExpr = finish.zoom.length > 1 || finish.motion ? zoomExpression(shots, finish, input.zoomHits ?? []) : null;
   const zoomStage = (inLabel: string, width: number, height: number, outLabel: string) => {
-    if (!usedLevels.length) {
+    if (!zExpr) {
       parts.push(`[${inLabel}]null[${outLabel}]`);
       return;
     }
-    parts.push(`[${inLabel}]split=${usedLevels.length + 1}[${inLabel}_z0]${usedLevels.map((l) => `[${inLabel}_s${l}]`).join('')}`);
-    let base = `${inLabel}_z0`;
-    usedLevels.forEach((level, index) => {
-      parts.push(`[${inLabel}_s${level}]${zoomCrop(levels[level], width, height)}[${inLabel}_z${level}]`);
-      const ranges = shots.filter((s) => s.level === level);
-      const out = index === usedLevels.length - 1 ? outLabel : `${inLabel}_m${level}`;
-      parts.push(`[${base}][${inLabel}_z${level}]overlay=0:0:enable='${betweenAny(ranges)}'[${out}]`);
-      base = out;
-    });
+    parts.push(
+      `[${inLabel}]scale=${even(width * 2)}:${even(height * 2)}:flags=bicubic,` +
+      `zoompan=z='${zExpr}':x='iw/2-iw/zoom/2':y='(ih-ih/zoom)*0.42':d=1:s=${width}x${height}:fps=${REEL_FPS},setsar=1[${outLabel}]`
+    );
   };
 
   if (landscape && typeof input.subjectX === 'number') {
@@ -948,8 +973,19 @@ export function buildFilterGraph(input: GraphInput): ReelGraph {
   const fmt = 'aformat=sample_fmts=fltp:sample_rates=48000:channel_layouts=stereo';
   const mixInputs: string[] = [];
   if (input.source.hasAudio) {
-    const aKeep = keep.map((r) => `between(t,${t3(r.start)},${t3(r.end - 1 / 96000)})`).join('+');
-    parts.push(`[0:a]aselect='${aKeep}',asetpts=N/SR/TB,${fmt},afftdn=nr=12:nf=-32:tn=1,highpass=f=75,lowpass=f=15000,acompressor=threshold=0.08:ratio=3:attack=8:release=160:makeup=1.6,loudnorm=I=-14:TP=-1.5:LRA=9,aresample=48000,${fmt}[voicefull]`);
+    // Each kept piece fades in and out over a few milliseconds, so a cut never clicks or pops.
+    if (keep.length > 1) {
+      parts.push(`[0:a]aformat=sample_fmts=fltp:sample_rates=48000:channel_layouts=mono,asplit=${keep.length}${keep.map((_, i) => `[as${i}]`).join('')}`);
+      keep.forEach((r, i) => {
+        const len = r.end - r.start;
+        const f = Math.min(0.012, len / 4);
+        parts.push(`[as${i}]atrim=start=${t3(r.start)}:end=${t3(r.end)},asetpts=PTS-STARTPTS,afade=t=in:d=${f.toFixed(4)},afade=t=out:st=${(len - f).toFixed(4)}:d=${f.toFixed(4)}[ac${i}]`);
+      });
+      parts.push(`${keep.map((_, i) => `[ac${i}]`).join('')}concat=n=${keep.length}:v=0:a=1[acut]`);
+    } else {
+      parts.push(`[0:a]atrim=start=${t3(keep[0]?.start ?? 0)}:end=${t3(keep[0]?.end ?? duration)},asetpts=PTS-STARTPTS[acut]`);
+    }
+    parts.push(`[acut]${fmt},afftdn=nr=12:nf=-32:tn=1,highpass=f=75,lowpass=f=15000,acompressor=threshold=0.08:ratio=3:attack=8:release=160:makeup=1.6,loudnorm=I=-14:TP=-1.5:LRA=9,aresample=48000,${fmt}[voicefull]`);
     if (input.musicInput !== null) parts.push(`[voicefull]asplit=2[voice][sc]`);
     else parts.push(`[voicefull]anull[voice]`);
     mixInputs.push('[voice]');
@@ -1188,7 +1224,8 @@ export async function composeReel(input: ComposeReelInput): Promise<ComposeReelR
   const flashes = finish.flashCuts ? cuts.filter((_, i) => i % 3 === 1) : [];
   const glitches = finish.glitchCuts ? cuts.filter((_, i) => i % 3 === 0) : [];
   const blurs = finish.blurCuts ? cuts.filter((_, i) => i % 3 === 2) : [];
-  const whooshes = [...(finish.hook === 'box' && hook ? [0.12] : []), ...flashes, ...glitches, ...blurs].sort((x, y) => x - y);
+  const zoomHits = finish.zoomCuts ? cuts.filter((_, i) => i % 2 === 0 && !flashes.includes(cuts[i]) && !glitches.includes(cuts[i])) : [];
+  const whooshes = [...(finish.hook === 'box' && hook ? [0.12] : []), ...flashes, ...glitches, ...blurs, ...zoomHits].sort((x, y) => x - y);
   // The finishing layer: stickers on the words that earn them, number cards, and a closing CTA.
   const cta = finish.cta && !finish.captionsOff && duration >= 6 ? finish.cta : null;
   const ctaAt = cta ? ctaStart(duration) : duration;
@@ -1259,7 +1296,7 @@ export async function composeReel(input: ComposeReelInput): Promise<ComposeReelR
     }
     const graph = buildFilterGraph({
       keep, shots, finish, accent, duration, source, musicInput, sfxInput, whooshes, flashes, glitches,
-      shakes, pops, popInput, subjectX, blurs, stickers: stickerInputs,
+      shakes, pops, popInput, subjectX, blurs, zoomHits, stickers: stickerInputs,
       captionsFile: 'captions.ass', size,
     });
     await fs.promises.writeFile(path.join(tempDir, 'audio.txt'), graph.audioGraph, 'utf8');
