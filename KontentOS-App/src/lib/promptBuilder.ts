@@ -1,7 +1,8 @@
+import { FILTER_LIST } from './filters';
 import { PROMPT_LIBRARY } from './promptLibrary';
 /** Prompt builder chips: phrases the edit parser understands, grouped by what they control. */
 
-export interface Chip { label: string; phrase: string; font?: string }
+export interface Chip { label: string; phrase: string; font?: string; img?: string }
 export interface Group { id: string; label: string; icon: string; exclusive?: boolean; chips: Chip[] }
 
 export const BUILDER: Group[] = [
@@ -70,13 +71,7 @@ export const BUILDER: Group[] = [
     { label: 'Blur', phrase: 'Blur transitions' },
     { label: 'Clean cuts', phrase: 'No transitions' },
   ] },
-  { id: 'look', label: 'Look', icon: 'palette', exclusive: true, chips: [
-    { label: 'Cinematic', phrase: 'Cinematic grade' },
-    { label: 'Warm', phrase: 'Warm grade' },
-    { label: 'Vibrant', phrase: 'Vibrant colours' },
-    { label: 'B&W', phrase: 'Black and white' },
-    { label: 'Original', phrase: 'Original colours' },
-  ] },
+  { id: 'filter', label: 'Filter', icon: 'palette', exclusive: true, chips: FILTER_LIST.map((f) => ({ label: f.name, phrase: `${f.name} filter`, img: `/filters/${f.id}.jpg` })) },
   { id: 'fx', label: 'Effects', icon: 'auto_fix_high', chips: [
     { label: 'Film grain', phrase: 'Film grain' },
     { label: 'Vignette', phrase: 'Vignette' },

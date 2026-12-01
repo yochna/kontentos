@@ -146,8 +146,43 @@ export const GRADES = {
   documentary: 'eq=contrast=1.03:saturation=1.0,vignette=angle=PI/6',
   warm: 'eq=contrast=1.06:saturation=1.12,colorbalance=rs=0.04:gs=0.01:bs=-0.04:rm=0.03:bm=-0.03,unsharp=5:5:0.45',
   bw: 'hue=s=0,eq=contrast=1.15:gamma=0.97,unsharp=5:5:0.5',
+  tealorange: 'colorbalance=rs=-0.08:gs=-0.02:bs=0.1:rh=0.09:gh=0.02:bh=-0.08,eq=contrast=1.08:saturation=1.15,unsharp=5:5:0.4',
+  moody: 'eq=contrast=1.12:brightness=-0.035:saturation=0.78:gamma=0.96,colorbalance=bs=0.05:bm=0.03:rh=0.02,vignette=angle=PI/4.5',
+  vintage: 'curves=preset=vintage,eq=saturation=0.88:contrast=1.02',
+  faded: "curves=all='0/0.09 0.5/0.52 1/0.92',eq=saturation=0.78:contrast=0.96",
+  golden: 'colorbalance=rs=0.07:gs=0.02:bs=-0.09:rm=0.06:bm=-0.05:rh=0.04,eq=saturation=1.12:brightness=0.02:contrast=1.04',
+  cool: 'colorbalance=rs=-0.06:bs=0.08:rm=-0.03:bm=0.06:rh=-0.02:bh=0.03,eq=saturation=1.02:contrast=1.04',
+  pastel: "eq=saturation=0.72:brightness=0.05:contrast=0.9,curves=all='0/0.07 1/1'",
+  neon: 'eq=contrast=1.16:saturation=1.45,vibrance=intensity=0.35,unsharp=5:5:0.5',
+  sepia: 'colorchannelmixer=.393:.769:.189:0:.349:.686:.168:0:.272:.534:.131,eq=contrast=1.05',
+  film: "curves=r='0/0.04 0.5/0.52 1/0.97':g='0/0.03 0.5/0.5 1/0.96':b='0/0.07 0.5/0.48 1/0.9',eq=saturation=0.94,noise=alls=5:allf=t",
+  noir: 'hue=s=0,eq=contrast=1.35:brightness=-0.04:gamma=0.92,vignette=angle=PI/4',
+  crisp: 'eq=contrast=1.12:saturation=1.22,colorbalance=bs=0.03:bh=-0.03,unsharp=5:5:0.7',
   none: 'null',
 } as const;
+
+/** The filters a creator picks from, in display order, with their names. */
+export const FILTERS: { id: keyof typeof GRADES; name: string }[] = [
+  { id: 'none', name: 'Original' },
+  { id: 'clean', name: 'Clean' },
+  { id: 'bold', name: 'Bold' },
+  { id: 'viral', name: 'Vibrant' },
+  { id: 'crisp', name: 'Crisp' },
+  { id: 'warm', name: 'Warm' },
+  { id: 'golden', name: 'Golden Hour' },
+  { id: 'cool', name: 'Cool' },
+  { id: 'tealorange', name: 'Teal & Orange' },
+  { id: 'cinematic', name: 'Cinematic' },
+  { id: 'moody', name: 'Moody' },
+  { id: 'film', name: 'Film' },
+  { id: 'vintage', name: 'Vintage' },
+  { id: 'faded', name: 'Faded' },
+  { id: 'pastel', name: 'Pastel' },
+  { id: 'neon', name: 'Neon' },
+  { id: 'sepia', name: 'Sepia' },
+  { id: 'bw', name: 'Black & White' },
+  { id: 'noir', name: 'Noir' },
+];
 
 export const REEL_FINISHES: Record<string, ReelFinish> = {
   hook: {

@@ -102,11 +102,20 @@ export default function PromptComposer({ prompt, onChange }: { prompt: string; o
                   key={chip.label}
                   type="button"
                   aria-pressed={on}
-                  className={`mc-bchip ${on ? 'is-on' : ''} ${chip.font ?? ''}`}
+                  className={`mc-bchip ${on ? 'is-on' : ''} ${chip.font ?? ''} ${chip.img ? 'mc-bchip--img' : ''}`}
                   onClick={() => onChange(toggleChip(prompt, active, chip))}
                 >
-                  {on && <Icon name="check" size={14} />}
-                  {chip.label}
+                  {chip.img ? (
+                    <>
+                      <img src={chip.img} alt="" loading="lazy" />
+                      <span>{on && <Icon name="check" size={13} />}{chip.label}</span>
+                    </>
+                  ) : (
+                    <>
+                      {on && <Icon name="check" size={14} />}
+                      {chip.label}
+                    </>
+                  )}
                 </button>
               );
             })}
