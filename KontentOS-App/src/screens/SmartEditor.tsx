@@ -216,6 +216,21 @@ export default function SmartEditor() {
 
   const reelRef = useRef<ReelHandle>(null);
   const contentRef = useRef<HTMLDivElement>(null);
+  const sourceDurationOf = useCallback((id: string) => {
+    const d = Number(videos.find((v) => v.id === id)?.duration);
+    return Number.isFinite(d) && d > 0 ? d : undefined;
+  }, [videos]);
+  // The visible width of the lanes, so the ruler can always run to the right edge and past the end.
+  const lanesRef = useRef<HTMLDivElement>(null);
+  const [lanesW, setLanesW] = useState(0);
+  useEffect(() => {
+    const el = lanesRef.current;
+    if (!el || typeof ResizeObserver === 'undefined') return;
+    const ro = new ResizeObserver(() => setLanesW(el.clientWidth));
+    ro.observe(el);
+    setLanesW(el.clientWidth);
+    return () => ro.disconnect();
+  });
   const dragging = useRef(false);
 
   const duration = project ? totalDuration(project) : 0;
@@ -423,12 +438,12 @@ export default function SmartEditor() {
 
   const handleTrimClip = useCallback(
     (clipId: string, edge: 'start' | 'end', atTime: number, isFinal = false) => {
-      applyEdit((p) => trimClipEdge(p, clipId, edge, atTime), {
+      applyEdit((p) => trimClipEdge(p, clipId, edge, atTime, sourceDurationOf), {
         skipHistory: !isFinal,
         label: `Trim clip ${edge}`,
       });
     },
-    [applyEdit],
+    [applyEdit, sourceDurationOf],
   );
 
   const handleUpdateTiming = useCallback(
@@ -590,7 +605,7 @@ export default function SmartEditor() {
 
   function doTrim(edge: 'start' | 'end') {
     if (!project || !selectedClip) return;
-    applyEdit((p) => trimClipEdge(p, selectedClip.id, edge, time), { label: `Trim clip ${edge}` });
+    applyEdit((p) => trimClipEdge(p, selectedClip.id, edge, time, sourceDurationOf), { label: `Trim clip ${edge}` });
   }
 
   function doDelete() {
@@ -1154,7 +1169,10 @@ export default function SmartEditor() {
 
   /* ---------------------------------- Editor ---------------------------------- */
 
-  const contentWidth = Math.max(400, duration * zoom + 40);
+  // The timeline runs past the end of the video and always fills the view, like a real editor:
+  // trimming shortens the clip, not the ruler.
+  const span = Math.max(duration + Math.max(5, duration * 0.25), (lanesW - 8) / zoom, 10);
+  const contentWidth = Math.ceil(span * zoom);
   const vClips = videoClips(project);
   const tClips = textClips(project);
   const sClips = sfxClips(project);
@@ -1412,7 +1430,7 @@ export default function SmartEditor() {
               </div>
 
               {/* Scrollable Timeline Lanes */}
-              <div className="min-w-0 overflow-x-auto flex-1 bg-app">
+              <div ref={lanesRef} className="min-w-0 overflow-x-auto flex-1 bg-app">
                 <div
                   ref={contentRef}
                   className="relative select-none"
@@ -1433,10 +1451,10 @@ export default function SmartEditor() {
                     setMarquee({ startX: localX, startY: localY, currentX: localX, currentY: localY });
                   }}
                 >
-                  <Ruler duration={duration} zoom={zoom} height={RULER_H} />
+                  <Ruler span={span} end={duration} zoom={zoom} height={RULER_H} />
 
                   {project.tracks.map((tr) => (
-                    <ClipLane key={tr.id} height={LANE_H} duration={duration} zoom={zoom}>
+                    <ClipLane key={tr.id} height={LANE_H} span={span} end={duration} zoom={zoom}>
                       {tr.clips.map((c) => (
                         <ClipBlock
                           key={c.id}
@@ -2685,23 +2703,35 @@ function GutterTrackHeader({
   );
 }
 
-function Ruler({ duration, zoom, height }: { duration: number; zoom: number; height: number }) {
-  const step = zoom >= 64 ? 1 : zoom >= 32 ? 2 : 5;
+function Ruler({ span, end, zoom, height }: { span: number; end: number; zoom: number; height: number }) {
+  // Labels stay about 70px apart at any zoom; minor ticks fill in between.
+  const step = [0.5, 1, 2, 5, 10, 15, 30, 60].find((s) => s * zoom >= 70) ?? 60;
+  const minor = step >= 2 ? step / (step === 5 || step === 15 ? 5 : 2) : step / 2;
   const ticks: number[] = [];
-  for (let s = 0; s <= Math.ceil(duration); s += 1) ticks.push(s);
+  for (let s = 0; s <= span + 1e-6; s += minor) ticks.push(Math.round(s * 1000) / 1000);
 
   return (
-    <div className="relative border-b border-line bg-surface-2" style={{ height }}>
-      {ticks.map((s) => (
-        <div key={s} className="absolute top-0 h-full" style={{ left: s * zoom }}>
-          <div className="w-px h-2 bg-line-strong" style={{ marginTop: height - 8 }} />
-          {s % step === 0 && (
-            <span className="absolute top-0.5 left-1 text-[11px] font-mono text-ink-dim tabular-nums">
-              {fmtTime(s).slice(0, 5)}
-            </span>
-          )}
+    <div className="relative border-b border-line bg-surface-2" style={{ height, width: span * zoom }}>
+      {ticks.map((s) => {
+        const major = Math.abs(s / step - Math.round(s / step)) < 1e-6;
+        const after = s > end + 1e-6;
+        return (
+          <div key={s} className="absolute top-0 h-full" style={{ left: s * zoom }}>
+            <div className={`w-px ${major ? 'h-2.5 bg-line-strong' : 'h-1.5 bg-line'}`} style={{ marginTop: height - (major ? 10 : 6) }} />
+            {major && (
+              <span className={`absolute top-0.5 left-1 text-[11px] font-mono tabular-nums ${after ? 'text-ink-dim/60' : 'text-ink-dim'}`}>
+                {fmtTime(s).slice(0, 5)}
+              </span>
+            )}
+          </div>
+        );
+      })}
+      {end > 0 && (
+        <div className="absolute top-0 h-full pointer-events-none" style={{ left: end * zoom }}>
+          <div className="h-full w-px bg-ink-dim/50" />
+          <span className="absolute bottom-0.5 left-1 rounded bg-surface-3 px-1 text-[10px] font-medium text-ink-muted">End</span>
         </div>
-      ))}
+      )}
     </div>
   );
 }
@@ -2709,19 +2739,20 @@ function Ruler({ duration, zoom, height }: { duration: number; zoom: number; hei
 function ClipLane({
   children,
   height,
-  duration,
+  span,
+  end,
   zoom,
 }: {
   children: React.ReactNode;
   height: number;
-  duration: number;
+  span: number;
+  end: number;
   zoom: number;
 }) {
   return (
-    <div
-      className="relative border-b border-line"
-      style={{ height, width: Math.max(120, duration * zoom) }}
-    >
+    <div className="relative border-b border-line" style={{ height, width: span * zoom }}>
+      {/* Past the end of the video the lane is quieter, so it reads as empty space to grow into. */}
+      <div className="absolute inset-y-0 right-0 bg-surface/40 pointer-events-none" style={{ left: end * zoom }} />
       {children}
     </div>
   );

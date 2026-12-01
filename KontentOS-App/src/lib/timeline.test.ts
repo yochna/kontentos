@@ -404,3 +404,29 @@ describe('buildLocalProject without a transcript', () => {
     expect(p.projectMetadata.totalDuration).toBe(7.3);
   });
 });
+
+describe('trimming video clips back out', () => {
+  it('drags a trimmed right edge back out, up to the end of the source', () => {
+    const p = project([videoClip({ id: 'v', startOnTimeline: 0, duration: 4, sourceDuration: 6 })]);
+    const longer = trimClipEdge(p, 'v', 'end', 5.5)!;
+    expect(longer.tracks.find((t) => t.type === 'video')!.clips[0].duration).toBe(5.5);
+    const capped = trimClipEdge(p, 'v', 'end', 9)!;
+    expect(capped.tracks.find((t) => t.type === 'video')!.clips[0].duration).toBe(6);
+  });
+
+  it('uses the library length for clips saved without one, and stops at the next clip', () => {
+    const p = project([videoClip({ id: 'a', startOnTimeline: 0, duration: 2 }), videoClip({ id: 'b', startOnTimeline: 3, duration: 2 })]);
+    expect(trimClipEdge(p, 'a', 'end', 4)).toBeNull();
+    const next = trimClipEdge(p, 'a', 'end', 4, () => 10)!;
+    expect(next.tracks.find((t) => t.type === 'video')!.clips.find((c) => c.id === 'a')!.duration).toBe(3);
+  });
+
+  it('drags a trimmed left edge back out to reveal the footage that was cut', () => {
+    const p = project([videoClip({ id: 'v', startOnTimeline: 2, duration: 3, sourceStartOffset: 1.5 })]);
+    const next = trimClipEdge(p, 'v', 'start', 0)!;
+    const c = next.tracks.find((t) => t.type === 'video')!.clips[0];
+    expect(c.startOnTimeline).toBe(0.5);
+    expect(c.sourceStartOffset).toBe(0);
+    expect(c.duration).toBe(4.5);
+  });
+});

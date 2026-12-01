@@ -54,6 +54,8 @@ export interface VideoClip extends BaseClip {
   audioModifiers: AudioFX;
   transition?: ClipTransition;
   freezeFrame?: boolean;
+  /** Length of the whole source file, so a trimmed edge can be dragged back out. */
+  sourceDuration?: number;
 }
 
 export interface SFXClip extends BaseClip {
@@ -668,6 +670,7 @@ export function buildManualProject(
             type: 'video',
             sourceFileId: video.id,
             sourceUrl: video.file_url,
+            sourceDuration: Number(video.duration) || undefined,
             speedMultiplier: 1,
             startOnTimeline: 0,
             duration,
@@ -739,6 +742,7 @@ export function buildLocalProject(
         sourceStartOffset: round2(sourceStart),
         sourceFileId: video.id,
         sourceUrl: video.file_url,
+        sourceDuration: Number(video.duration) || undefined,
         speedMultiplier: 1,
         keyframes:
           zoom > 1
@@ -792,6 +796,7 @@ export function buildLocalProject(
       sourceStartOffset: round2(srcStart),
       sourceFileId: video.id,
       sourceUrl: video.file_url,
+      sourceDuration: Number(video.duration) || undefined,
       speedMultiplier: 1,
       keyframes: preset.options.punchZoomEnabled
         ? [
@@ -1322,12 +1327,50 @@ export function trimClipEdge(
   clipId: string,
   edge: 'start' | 'end',
   atTime: number,
+  /** Source length for clips saved before they carried one. */
+  sourceDurationOf?: (sourceFileId: string) => number | undefined,
 ): TimelineProject | null {
   const loc = locateClip(project, clipId);
   if (!loc || loc.track.isLocked) return null;
   const { clip, track, index } = loc;
   const start = clip.startOnTimeline;
   const end = start + clip.duration;
+
+  // A video edge can be dragged outward as far as there is footage left in the source, and never
+  // over its neighbour on the same track.
+  if (clip.type === 'video') {
+    const v = clip as VideoClip;
+    const speed = v.speedMultiplier || 1;
+    const prevEnd = Math.max(0, ...track.clips.filter((c) => c.id !== clip.id && c.startOnTimeline + c.duration <= start + 1e-6).map((c) => c.startOnTimeline + c.duration));
+    const nextStart = Math.min(Infinity, ...track.clips.filter((c) => c.id !== clip.id && c.startOnTimeline >= end - 1e-6).map((c) => c.startOnTimeline));
+    if (edge === 'start' && atTime < start - 0.01) {
+      const earliest = Math.max(prevEnd, start - v.sourceStartOffset / speed, 0);
+      const target = round2(Math.max(earliest, atTime));
+      if (target >= start - 0.01) return null;
+      const grow = round2(start - target);
+      const next = cloneProject(project);
+      const nClip = next.tracks.find((t) => t.id === track.id)!.clips[index] as VideoClip;
+      nClip.sourceStartOffset = round2(Math.max(0, v.sourceStartOffset - grow * speed));
+      nClip.keyframes = (v.keyframes || []).map((k) => ({ ...k, timeOffset: round2(k.timeOffset + grow) }));
+      nClip.startOnTimeline = target;
+      nClip.duration = round2(end - target);
+      recomputeDuration(next);
+      return next;
+    }
+    if (edge === 'end' && atTime > end + 0.01) {
+      const total = v.sourceDuration ?? sourceDurationOf?.(v.sourceFileId);
+      if (!total || !Number.isFinite(total)) return null;
+      const latest = Math.min(nextStart, start + (total - v.sourceStartOffset) / speed);
+      const target = round2(Math.min(latest, atTime));
+      if (target <= end + 0.01) return null;
+      const next = cloneProject(project);
+      const nClip = next.tracks.find((t) => t.id === track.id)!.clips[index] as VideoClip;
+      nClip.duration = round2(target - start);
+      if (!nClip.sourceDuration) nClip.sourceDuration = total;
+      recomputeDuration(next);
+      return next;
+    }
+  }
 
   const next = cloneProject(project);
   const nTrack = next.tracks.find((t) => t.id === track.id)!;
@@ -2023,6 +2066,7 @@ export function insertVideoClip(
       sourceStartOffset: 0,
       sourceFileId: video.id,
       sourceUrl: video.file_url,
+      sourceDuration: Number(video.duration) || undefined,
       speedMultiplier: 1,
       keyframes: [],
       audioModifiers: { pitchShiftCents: 0, volume: 1, fadeInSec: 0.1, fadeOutSec: 0.1 },
