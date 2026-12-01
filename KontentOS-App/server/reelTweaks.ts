@@ -115,9 +115,45 @@ export function parseInstruction(text: string): ReelTweaks {
     .map((c) => c.trim())
     .filter(Boolean);
   for (const clause of clauses) Object.assign(t, parseClause(clause));
+  Object.assign(t, generalAsks(rest, t));
   if (hookMatch) t.hook = hookMatch[1].trim();
   if (ctaMatch) t.cta = ctaMatch[1].trim();
   return t;
+}
+
+/**
+ * General asks ("apply a filter", "add effects", "make it reel ready") pick good defaults for
+ * whatever the creator did not name. Anything named specifically elsewhere in the prompt wins.
+ */
+export function generalAsks(text: string, named: ReelTweaks): ReelTweaks {
+  const s = ` ${text.toLowerCase().replace(/[’']/g, "'")} `;
+  const has = (re: RegExp) => re.test(s);
+  const out: ReelTweaks = {};
+  const set = <K extends keyof ReelTweaks>(key: K, value: ReelTweaks[K]) => {
+    if (named[key] === undefined && out[key] === undefined) out[key] = value;
+  };
+  const full = has(/\breel[- ]ready\b|\bready (to|for) (post|posting|publish|upload|instagram|reels?)\b|\bpost[- ]ready\b|\bdirectly (be )?(post|posted|upload)|\bfull (edit|package|treatment)\b|\b(apply|add|use) (everything|all)\b|\ball (the )?(effects|features)\b|\bmake it (viral|pro|professional|perfect|amazing|look professional)\b|\b(pro|professional)(ly)? edit/);
+  const wantsFilter = full || (has(/\bfilters?\b/) && !has(/\b(no|without|remove)\b[^.]*\bfilters?\b/));
+  const wantsAnimation = full || (has(/\banimat(e|ed|ion|ions)\b/) && !has(/\b(no|without|remove)\b[^.]*\banimat/));
+  const wantsEffects = full || (has(/\b(effects?|fx)\b/) && !has(/\bsound effects?\b/) && !has(/\b(no|without|remove)\b[^.]*\beffects?\b/));
+  const wantsTransitions = full || wantsEffects || (has(/\btransitions?\b/) && !has(/\b(no|without|remove)\b[^.]*\btransitions?\b/));
+  if (wantsFilter) set('grade', 'crisp');
+  if (wantsAnimation) set('animation', 'pop');
+  if (wantsTransitions) set('transition', 'zoom');
+  if (wantsEffects) {
+    set('motion', true);
+    set('shake', true);
+    set('sfx', true);
+  }
+  if (full) {
+    set('cleanup', true);
+    set('stickers', 'normal');
+    set('callouts', true);
+    set('cta', 'Follow for more');
+    set('progressBar', true);
+    set('music', true);
+  }
+  return out;
 }
 
 function parseClause(text: string): ReelTweaks {
@@ -254,6 +290,7 @@ function parseClause(text: string): ReelTweaks {
 }
 
 const MODEL_PROMPT = () => `You turn a creator's request about their short vertical video into edit settings.
+When the request is general ("apply a filter", "add effects", "make it reel ready"), choose a complete, tasteful set of values for those areas instead of leaving them out.
 Reply with JSON only, using any of these keys (omit what the request does not mention):
 captions: "bold" | "box" | "clean" | "editorial" | "minimal" | "off"
 captionScale: number 0.7-1.4 (1 = current)

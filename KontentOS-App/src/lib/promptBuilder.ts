@@ -6,6 +6,12 @@ export interface Chip { label: string; phrase: string; font?: string; img?: stri
 export interface Group { id: string; label: string; icon: string; exclusive?: boolean; chips: Chip[] }
 
 export const BUILDER: Group[] = [
+  { id: 'quick', label: 'One tap', icon: 'bolt', chips: [
+    { label: 'Make it reel-ready', phrase: 'Make it reel ready' },
+    { label: 'Add effects', phrase: 'Add effects' },
+    { label: 'Apply a filter', phrase: 'Apply a filter' },
+    { label: 'Add animation', phrase: 'Add animation' },
+  ] },
   { id: 'pace', label: 'Pace', icon: 'speed', exclusive: true, chips: [
     { label: 'Fast', phrase: 'Fast pace' },
     { label: 'Natural', phrase: 'Natural pace' },
