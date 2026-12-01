@@ -62,6 +62,7 @@ export const BUILDER: Group[] = [
   { id: 'cuts', label: 'Transitions', icon: 'transition_slide', exclusive: true, chips: [
     { label: 'Glitch', phrase: 'Glitch transitions' },
     { label: 'Flash', phrase: 'Flash transitions' },
+    { label: 'Blur', phrase: 'Blur transitions' },
     { label: 'Clean cuts', phrase: 'No transitions' },
   ] },
   { id: 'look', label: 'Look', icon: 'palette', exclusive: true, chips: [
@@ -77,6 +78,16 @@ export const BUILDER: Group[] = [
     { label: 'Cinema bars', phrase: 'Cinema bars' },
     { label: 'Impact shakes', phrase: 'Impact shakes' },
     { label: 'Sound effects', phrase: 'Sound effects' },
+  ] },
+  { id: 'stickers', label: 'Stickers', icon: 'add_reaction', exclusive: true, chips: [
+    { label: 'Emoji stickers', phrase: 'Emoji stickers' },
+    { label: 'Lots of stickers', phrase: 'Lots of stickers' },
+    { label: 'No stickers', phrase: 'No stickers' },
+  ] },
+  { id: 'extras', label: 'Callouts & CTA', icon: 'campaign', chips: [
+    { label: 'Number callouts', phrase: 'Number callouts' },
+    { label: 'Follow for more', phrase: 'End with follow for more' },
+    { label: 'No CTA', phrase: 'No call to action' },
   ] },
   { id: 'music', label: 'Music', icon: 'music_note', exclusive: true, chips: [
     { label: 'Upbeat', phrase: 'Upbeat music' },
