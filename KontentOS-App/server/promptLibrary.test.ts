@@ -60,3 +60,15 @@ describe('prompt builder', () => {
     expect(parseInstruction(p)).toMatchObject({ pace: 'fast', font: 'bangers', animation: 'bounce', wordsPerLine: 1, transition: 'glitch', grain: true, musicTrack: 'viral_pulse' });
   });
 });
+
+import { lookForPrompt } from '../src/lib/promptBuilder.js';
+
+describe('base look from a prompt', () => {
+  it('matches the mood of each pro prompt', () => {
+    const by = Object.fromEntries(PROMPT_LIBRARY.map((p) => [p.id, lookForPrompt(p.prompt)]));
+    expect(by).toEqual(Object.fromEntries(PROMPT_LIBRARY.map((p) => [p.id, p.look])));
+    expect(lookForPrompt('cinematic storytime with film grain')).toBe('story');
+    expect(lookForPrompt('a podcast clip, clean captions')).toBe('explainer');
+    expect(lookForPrompt('bigger captions')).toBe('hook');
+  });
+});
