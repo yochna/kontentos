@@ -327,7 +327,7 @@ export function Bench({
     >
       <Spine station={station} onStation={goTo} />
 
-      <div className="flex min-w-0 flex-1 flex-col">
+      <div className="kt-panel flex min-w-0 flex-1 flex-col">
         {railVisible && (
           <CutRail
             videos={store.videos}
