@@ -8,7 +8,8 @@ import { clipIdForFile } from '../mediaAccess.js';
 import * as store from '../pressStore.js';
 import { hasCutEngine } from '../mediaCut.js';
 import { newMagicRenderId, renderMagicTimeline, sanitizeMagicProject } from '../magicRender.js';
-import { composeReel } from '../reelComposer.js';
+import { composeReel, probeSource, type EditReport } from '../reelComposer.js';
+import { locateSubject } from '../subjectFrame.js';
 import { cleanTweaks, describeTweaks, understandInstruction } from '../reelTweaks.js';
 import { directPressEdit } from '../pressDirector.js';
 import { pressDirectorWords, type PressDirectorObservation } from '../../src/lib/pressDirector.js';
@@ -199,10 +200,15 @@ router.post('/', startPressLimiter, async (req, res) => {
       cues.map((cue) => String(cue.text || '').trim()).filter(Boolean).join(' ');
 
     const sourceSeconds = Number(source.duration) || 0;
-    const { moments, timecodesExact } = findMoments(cues as TranscriptSegment[], transcript, 1, {
-      minSeconds: style.minSeconds,
-      maxSeconds: style.maxSeconds,
-    });
+    // Magic Click edits the whole take by default: creators upload the reel they filmed and want it
+    // edited, not trimmed to an excerpt. Long recordings, or an explicit ask, get the best moment.
+    const whole = wholeTakeSpan(cues, sourceSeconds, body.length ?? (body.auto === true ? 'full' : 'best'));
+    const { moments, timecodesExact } = whole
+      ? { moments: [whole as Moment], timecodesExact: true }
+      : findMoments(cues as TranscriptSegment[], transcript, 1, {
+          minSeconds: style.minSeconds,
+          maxSeconds: style.maxSeconds,
+        });
     const moment = moments[0];
     if (!moment || !timecodesExact || !(moment.end > moment.start)) {
       return res.status(422).json({
@@ -264,6 +270,7 @@ router.post('/', startPressLimiter, async (req, res) => {
     if (body.auto === true) {
       const started = await startComposedRender(req.userId, job.id, {
         music: body.music !== false,
+        cleanup: body.cleanup !== false,
         accent: /^#[0-9a-fA-F]{6}$/.test(String(body.accent || '')) ? String(body.accent) : undefined,
       }).catch((err) => ({ error: safeMessage(err, 'The reel could not be started.'), status: 500 } as { error: string; status: number; job?: PressJob }));
       if (started.error) {
@@ -677,8 +684,61 @@ function fallbackHook(cues: { text: string }[]): string {
   return words.length >= 3 ? words.slice(0, 9).join(' ') : '';
 }
 
+/** Longest take Magic Click edits whole; longer recordings get their best moment. */
+export const WHOLE_TAKE_MAX_SECONDS = 150;
+
+const cueSeconds = (value: unknown): number | null => {
+  if (typeof value === 'number' && Number.isFinite(value)) return value;
+  const m = /^(\d+):(\d+):(\d+)(?:[,.](\d+))?$/.exec(String(value ?? '').trim());
+  if (!m) return null;
+  return Number(m[1]) * 3600 + Number(m[2]) * 60 + Number(m[3]) + (m[4] ? Number(`0.${m[4]}`) : 0);
+};
+
+/** The span that covers everything said in a take, or null when the best moment should be used. */
+export function wholeTakeSpan(cues: { start: unknown; end: unknown }[], sourceSeconds: number, length: unknown): { start: number; end: number } | null {
+  if (length === 'best') return null;
+  const times = cues
+    .map((c) => ({ start: cueSeconds(c.start), end: cueSeconds(c.end) }))
+    .filter((c): c is { start: number; end: number } => c.start !== null && c.end !== null && c.end > c.start);
+  if (!times.length) return null;
+  const first = Math.min(...times.map((t) => t.start));
+  const last = Math.max(...times.map((t) => t.end));
+  const start = Math.max(0, first - 0.15);
+  const end = sourceSeconds > 0 ? Math.min(sourceSeconds, last + 0.4) : last + 0.4;
+  if (end - start > WHOLE_TAKE_MAX_SECONDS || end - start < 2) return null;
+  return { start: Math.round(start * 1000) / 1000, end: Math.round(end * 1000) / 1000 };
+}
+
+/** What the edit did, as short facts for the result screen. */
+export function describeEdit(r: EditReport): string[] {
+  const out: string[] = [];
+  const n = (count: number, one: string, many: string) => `${count} ${count === 1 ? one : many} cut`;
+  if (r.retakes) out.push(n(r.retakes, 'retake', 'retakes'));
+  if (r.fillers) out.push(n(r.fillers, 'filler word', 'filler words'));
+  if (r.stutters) out.push(n(r.stutters, 'stutter', 'stutters'));
+  if (r.pauses) out.push(n(r.pauses, 'pause', 'pauses'));
+  if (r.reframed) out.push('Reframed on speaker');
+  return out;
+}
+
+/** Speaker positions already found, so an AI edit re-frames the same way without asking again. */
+const subjectCache = new Map<string, number | null>();
+
+async function speakerPosition(srcPath: string, sourceVideoId: string, span: { start: number; end: number }): Promise<number | null> {
+  const key = `${sourceVideoId}:${span.start}:${span.end}`;
+  if (subjectCache.has(key)) return subjectCache.get(key) ?? null;
+  const probed = await probeSource(srcPath).catch(() => null);
+  if (!probed || probed.width / Math.max(1, probed.height) <= 1.15) return null;
+  const x = await locateSubject(srcPath, span);
+  if (subjectCache.size > 500) subjectCache.clear();
+  subjectCache.set(key, x);
+  return x;
+}
+
 interface ComposeOptions {
   music: boolean;
+  /** False keeps retakes, fillers and stutters in. */
+  cleanup?: boolean;
   accent?: string;
   /** Re-render a press that already has a reel (an AI edit). */
   remix?: boolean;
@@ -708,8 +768,11 @@ async function startComposedRender(userId: string, jobId: string, options: Compo
   const srcPath = await mediaStore.ensureLocalCopy(source.file_url);
   if (!srcPath) return { error: 'The source file is not on this server, so the reel cannot be rendered here.', status: 410 };
   // A creator who turned music off at the start keeps it off through later AI edits.
-  if (!options.remix && !options.music && job.plan.tweaks?.music === undefined) {
-    await store.patchJob(userId, job.id, { remix: { tweaks: { ...(job.plan.tweaks ?? {}), music: false }, edits: job.plan.edits ?? [] } });
+  const startTweaks: Record<string, unknown> = {};
+  if (!options.remix && !options.music && job.plan.tweaks?.music === undefined) startTweaks.music = false;
+  if (!options.remix && options.cleanup === false && (job.plan.tweaks as { cleanup?: boolean } | undefined)?.cleanup === undefined) startTweaks.cleanup = false;
+  if (Object.keys(startTweaks).length) {
+    await store.patchJob(userId, job.id, { remix: { tweaks: { ...(job.plan.tweaks ?? {}), ...startTweaks }, edits: job.plan.edits ?? [] } });
   }
 
   const videoId = newMagicRenderId();
@@ -771,7 +834,9 @@ async function runComposedRender(input: {
     report('Writing the hook title…');
     const hook = (await waitForHook(job.userId, job.id)) || fallbackHook(cues);
     const accent = input.options.accent || await brandAccent(job.userId);
-    report('Cutting dead air, framing shots and burning captions · 0%');
+    report('Finding the speaker in the frame…');
+    const subjectX = sourceIsPressOutput ? null : await speakerPosition(input.srcPath, job.sourceVideoId, job.plan.span).catch(() => null);
+    report('Cutting retakes, ums and dead air, then burning captions · 0%');
     const result = await composeReel({
       sourcePath: input.srcPath,
       outputPath: input.outPath,
@@ -783,6 +848,8 @@ async function runComposedRender(input: {
       hook: sourceIsPressOutput ? '' : hook,
       music: input.options.music,
       tweaks: (job.plan.tweaks ?? {}) as import('../reelTweaks.js').ReelTweaks,
+      cleanup: !sourceIsPressOutput,
+      subjectX,
       onProgress: (fraction) => {
         const live = magicRenders.get(job.id);
         if (live) live.fraction = fraction;
@@ -804,12 +871,13 @@ async function runComposedRender(input: {
     const latest = (await store.getJob(job.userId, job.id)) ?? job;
     const filed = await fileEncodedReel(latest, ready, job.userId, { srt: result.srt, vtt: result.vtt, cues: result.cues });
     if (!filed) throw new Error('The reel rendered, but the press could not be updated.');
-    const trimmed = result.removedSeconds >= 0.5 ? ` · ${result.removedSeconds.toFixed(1)}s of dead air cut` : '';
+    const edits = describeEdit(result.report);
+    const trimmed = result.removedSeconds >= 0.5 ? [`${result.removedSeconds.toFixed(1)}s removed`] : [];
     await store.patchJob(job.userId, job.id, {
       steps: [{
         id: 'reel',
         state: 'done',
-        detail: `${pressTimecode(result.duration)} · ${result.shots} shots${trimmed} · ${result.width}×${result.height}`,
+        detail: [pressTimecode(result.duration), `${result.shots} shots`, ...trimmed, ...edits, `${result.width}×${result.height}`].join(' · '),
       }],
     });
   } catch (err) {

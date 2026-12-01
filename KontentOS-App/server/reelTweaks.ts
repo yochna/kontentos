@@ -33,6 +33,8 @@ export interface ReelTweaks {
   progressBar?: boolean;
   shake?: boolean;
   sfx?: boolean;
+  /** Cut retakes, fillers and stutters. */
+  cleanup?: boolean;
 }
 
 const CAPTION_LOOKS = new Set(['bold', 'box', 'clean', 'editorial', 'minimal', 'off']);
@@ -63,7 +65,7 @@ export function cleanTweaks(raw: unknown): ReelTweaks {
   if (typeof t.hook === 'string') out.hook = t.hook.replace(/\s+/g, ' ').trim().slice(0, 90);
   if (typeof t.accent === 'string' && /^#[0-9a-fA-F]{6}$/.test(t.accent)) out.accent = t.accent.toUpperCase();
   if (typeof t.grade === 'string' && GRADE_IDS.has(t.grade)) out.grade = t.grade as GradeId;
-  for (const key of ['flashCuts', 'progressBar', 'shake', 'sfx'] as const) {
+  for (const key of ['flashCuts', 'progressBar', 'shake', 'sfx', 'cleanup'] as const) {
     if (typeof t[key] === 'boolean') out[key] = t[key] as boolean;
   }
   return out;
@@ -137,6 +139,9 @@ function parseClause(text: string): ReelTweaks {
   if (has(/\b(no|remove|without|mute)\b[^.]*\b(sfx|sound effects?|whoosh|pops?)\b/)) t.sfx = false;
   else if (has(/\b(sfx|sound effects?|whoosh|pops?)\b/)) t.sfx = true;
 
+  if (has(/\b(keep|leave|don't cut|do not cut)\b[^.]*\b(ums?|uhs?|fillers?|retakes?|mistakes?|stutters?|everything i said)\b/)) t.cleanup = false;
+  else if (has(/\b(remove|cut|delete|drop|clean)\b[^.]*\b(ums?|uhs?|fillers?|retakes?|mistakes?|stutters?|repeats?)\b/)) t.cleanup = true;
+
   const colour = /\b(yellow|gold|green|lime|blue|cyan|red|pink|orange|purple|violet|white)\b/.exec(s);
   if (colour && has(/\b(highlight|accent|colou?r|captions?|words?|box)\b/)) t.accent = COLOURS[colour[1]];
   return t;
@@ -157,6 +162,7 @@ hook: string (the on-screen title; "" removes it)
 accent: "#RRGGBB" (highlight colour)
 grade: "bold" | "viral" | "clean" | "cinematic" | "documentary" | "warm" | "bw" | "none"
 flashCuts, progressBar, shake, sfx: boolean
+cleanup: boolean (true cuts retakes, um/uh fillers and stutters; false keeps everything said)
 Request: `;
 
 async function askModel(instruction: string): Promise<ReelTweaks | null> {
@@ -207,6 +213,7 @@ export function describeTweaks(t: ReelTweaks): string[] {
   if (t.progressBar !== undefined) out.push(t.progressBar ? 'Progress bar' : 'No progress bar');
   if (t.shake !== undefined) out.push(t.shake ? 'Impact shakes' : 'No shakes');
   if (t.sfx !== undefined) out.push(t.sfx ? 'Sound effects' : 'No sound effects');
+  if (t.cleanup !== undefined) out.push(t.cleanup ? 'Retakes and fillers cut' : 'Retakes and fillers kept');
   return out;
 }
 

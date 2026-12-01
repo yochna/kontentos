@@ -307,3 +307,13 @@
 }
 .mc-file--all { border-color: var(--line-strong); background: var(--surface-3); }
 .mc-file:disabled { opacity: .6; cursor: progress; }
+
+/* Edit options and the edit report */
+.mc-opts { display: flex; flex-wrap: wrap; align-items: center; gap: 18px; }
+.mc-seg { display: inline-flex; padding: 3px; border-radius: 999px; background: var(--surface-2); border: 1px solid var(--line); }
+.mc-seg button { height: 30px; padding: 0 14px; border-radius: 999px; font-size: 13px; color: var(--ink-muted); }
+.mc-seg button:hover { color: var(--ink); }
+.mc-seg button.is-on { background: var(--surface-3); color: var(--ink); font-weight: 500; }
+.mc-seg button:focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; }
+.mc-edits { display: flex; flex-wrap: wrap; gap: 6px; margin: 12px 0 0; padding: 0; list-style: none; }
+.mc-edits li { display: inline-flex; align-items: center; gap: 6px; height: 26px; padding: 0 10px; border-radius: 999px; font-size: 12.5px; color: var(--tag-green); background: var(--tag-green-bg); }

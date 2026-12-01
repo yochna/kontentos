@@ -53,8 +53,8 @@ type Stage = 'upload' | 'words' | 'moment' | 'reel' | 'writing';
 const STAGES: { id: Stage; label: string; icon: string }[] = [
   { id: 'upload', label: 'Uploading your clip', icon: 'cloud_upload' },
   { id: 'words', label: 'Transcribing every word', icon: 'graphic_eq' },
-  { id: 'moment', label: 'Finding the strongest moment', icon: 'target' },
-  { id: 'reel', label: 'Cutting, framing & captioning', icon: 'movie_edit' },
+  { id: 'moment', label: 'Planning the edit', icon: 'target' },
+  { id: 'reel', label: 'Cutting retakes, framing & captioning', icon: 'movie_edit' },
   { id: 'writing', label: 'Writing hook, carousel & caption', icon: 'edit_note' },
 ];
 
@@ -91,6 +91,8 @@ export default function MagicCreate() {
   const [localPreview, setLocalPreview] = useState<string>('');
   const [look, setLook] = useState<PressStyleId>('hook');
   const [music, setMusic] = useState(true);
+  const [length, setLength] = useState<'full' | 'best'>('full');
+  const [cleanup, setCleanup] = useState(true);
   const [phase, setPhase] = useState<Phase>({ kind: 'pick' });
   const [job, setJob] = useState<PressJob | null>(null);
   const [script, setScript] = useState('');
@@ -222,16 +224,16 @@ export default function MagicCreate() {
   }, [store]);
 
   const press = useCallback(async (video: Video) => {
-    setPhase({ kind: 'working', stage: 'moment', detail: 'Reading the transcript for the best 20–60 seconds' });
+    setPhase({ kind: 'working', stage: 'moment', detail: length === 'full' ? 'Reading the whole take for retakes and fillers' : 'Finding the best 20–60 seconds' });
     try {
-      const started = await api.startPress({ videoId: video.id, style: look, auto: true, music, accent });
+      const started = await api.startPress({ videoId: video.id, style: look, auto: true, music, accent, length, cleanup });
       setJob(started);
       selectCut(video.id);
       poll(started.id);
     } catch (err) {
       setPhase({ kind: 'failed', message: err instanceof Error ? err.message : 'Magic Click could not start.' });
     }
-  }, [look, music, accent, poll]);
+  }, [look, music, accent, length, cleanup, poll]);
 
   const ensureWords = useCallback(async (video: Video): Promise<boolean> => {
     const existing = await api.getSubtitles(video.id).catch(() => null);
@@ -417,7 +419,7 @@ export default function MagicCreate() {
               <span>Get a reel worth posting.</span>
             </h1>
             <p className="mc-sub">
-              Jump cuts, zooms, word-by-word captions and music — edited for you. The carousel and caption come with it.
+              Upload your raw take. Retakes, ums and pauses come out, the shot is reframed to 9:16, and it gets captions, zooms and music. The carousel and caption come with it.
             </p>
 
             <div
@@ -467,7 +469,8 @@ export default function MagicCreate() {
             </div>
 
             <ul className="mc-proof" aria-label="What Magic Click does">
-              <li><Icon name="content_cut" size={16} /> Cuts dead air</li>
+              <li><Icon name="content_cut" size={16} /> Cuts retakes &amp; ums</li>
+              <li><Icon name="crop_portrait" size={16} /> Reframes to 9:16</li>
               <li><Icon name="zoom_in" size={16} /> Punch-in zooms</li>
               <li><Icon name="closed_caption" size={16} /> Word captions</li>
               <li><Icon name="music_note" size={16} /> Music &amp; SFX</li>
@@ -482,11 +485,22 @@ export default function MagicCreate() {
                 <h2 id="mc-looks-title">Choose a look</h2>
                 <p>Every example below was edited by Magic Click. Hover to play.</p>
               </div>
-              <label className="mc-toggle">
-                <input type="checkbox" checked={music} onChange={(e) => setMusic(e.target.checked)} />
-                <span className="mc-switch" aria-hidden />
-                Background music
-              </label>
+              <div className="mc-opts">
+                <div className="mc-seg" role="radiogroup" aria-label="Reel length">
+                  <button type="button" role="radio" aria-checked={length === 'full'} className={length === 'full' ? 'is-on' : ''} onClick={() => setLength('full')} title="Edit everything you filmed (up to 2½ minutes)">Whole video</button>
+                  <button type="button" role="radio" aria-checked={length === 'best'} className={length === 'best' ? 'is-on' : ''} onClick={() => setLength('best')} title="Cut the strongest 20–60 seconds">Best moment</button>
+                </div>
+                <label className="mc-toggle">
+                  <input type="checkbox" checked={cleanup} onChange={(e) => setCleanup(e.target.checked)} />
+                  <span className="mc-switch" aria-hidden />
+                  Cut retakes &amp; ums
+                </label>
+                <label className="mc-toggle">
+                  <input type="checkbox" checked={music} onChange={(e) => setMusic(e.target.checked)} />
+                  <span className="mc-switch" aria-hidden />
+                  Music
+                </label>
+              </div>
             </div>
             <div className="mc-looks" role="radiogroup" aria-label="Edit style">
               {LOOKS.map((item) => (
@@ -684,7 +698,14 @@ function Result({
         <div>
           <span className="mc-pill mc-pill-ok"><Icon name="check_circle" size={14} fill={1} /> Ready to publish</span>
           <h1 className="mc-result-title">{bundle.title || job.sourceTitle}</h1>
-          <p className="mc-sub">{styleName}{reelDetail ? ` · ${reelDetail}` : ''}</p>
+          <p className="mc-sub">{styleName}{reelDetail ? ` · ${reelDetail.split(' · ').filter((part) => !/cut$|^Reframed/.test(part)).join(' · ')}` : ''}</p>
+          {reelDetail && /cut$|Reframed/m.test(reelDetail.split(' · ').join('\n')) && (
+            <ul className="mc-edits" aria-label="What the edit did">
+              {reelDetail.split(' · ').filter((part) => /cut$|^Reframed/.test(part)).map((part) => (
+                <li key={part}><Icon name={/^Reframed/.test(part) ? 'crop_portrait' : 'content_cut'} size={14} /> {part}</li>
+              ))}
+            </ul>
+          )}
         </div>
         <div className="mc-row">
           <button type="button" className="mc-btn mc-btn-ghost" onClick={onNew}><Icon name="add" size={18} /> New</button>

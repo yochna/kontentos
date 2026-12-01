@@ -902,6 +902,10 @@ Respond ONLY with pure JSON matching this exact structure:
     auto?: boolean;
     music?: boolean;
     accent?: string;
+    /** 'full' edits the whole take; 'best' cuts the strongest moment. */
+    length?: 'full' | 'best';
+    /** Cut retakes, filler words and stutters. */
+    cleanup?: boolean;
   }): Promise<PressJob> {
     const d = await json<{ data: PressJob }>(
       await fetch('/api/press', {

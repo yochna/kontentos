@@ -678,6 +678,7 @@ async function createApp() {
 Transcribe every spoken sentence verbatim into target language: "${targetLanguage}".
 Provide exact millisecond-accurate timestamps in SRT format ("00:00:01,200 --> 00:00:03,450").
 Split into readable caption phrases of 3 to 5 words, breaking on natural thought boundaries. Never paraphrase or invent words.
+Keep disfluencies exactly as spoken: write filler sounds as "um" or "uh", and keep repeated words and abandoned sentences that the speaker restarts. The editor removes them later, so they must be in the transcript with their own timing.
 Output valid JSON:
 {
   "language": "${targetLanguage}",
