@@ -32,8 +32,10 @@ import {
   moveClipsBatch,
   round2,
   sfxClips,
+  setClipSpeed,
   setClipTiming,
   setClipTransition,
+  duplicateClip,
   setProjectAspectRatio,
   splitClipAt,
   synthesizeWords,
@@ -52,7 +54,9 @@ import {
   type TimelineProject,
   type TransitionType,
   type VideoClip,
+  type VisualLook,
 } from '@/lib/timeline';
+import { EDITOR_FILTERS } from '@/lib/visualLooks';
 import { sfxEngine } from '@/utils/sfxEngine';
 import { BGM_TRACKS, resolveBgmUrl } from '@/utils/bgmPresets';
 import {
@@ -480,6 +484,10 @@ export default function SmartEditor() {
       } else if (mod && e.key.toLowerCase() === 'y') {
         e.preventDefault();
         redo();
+      } else if (mod && e.key.toLowerCase() === 'd') {
+        // Duplicate, not the browser's bookmark shortcut.
+        e.preventDefault();
+        if (selectedIds.length === 1) handleDuplicate(selectedIds[0]);
       } else if (mod && e.key.toLowerCase() === 'a') {
         e.preventDefault();
         const allIds: string[] = [];
@@ -701,6 +709,29 @@ export default function SmartEditor() {
       clip.name = clip.content;
       return next;
     });
+  }
+
+  function handleSetSpeed(clipId: string, speed: number) {
+    applyEdit((p) => setClipSpeed(p, clipId, speed), { label: `Speed ${speed}x` });
+  }
+
+  function handleDuplicate(clipId: string) {
+    let newId = '';
+    applyEdit((p) => {
+      const result = duplicateClip(p, clipId);
+      if (!result) return null;
+      newId = result.newId;
+      return result.project;
+    }, { label: 'Duplicate clip' });
+    if (newId) setSelectedIds([newId]);
+  }
+
+  function handleSetLook(look: VisualLook) {
+    applyEdit((p) => {
+      const next = cloneProject(p);
+      next.projectMetadata.visualLook = look;
+      return next;
+    }, { label: 'Change filter' });
   }
 
   function handleUpdateVideoClip(clipId: string, updates: Partial<VideoClip>) {
@@ -1547,6 +1578,36 @@ export default function SmartEditor() {
 
           {/* Tab 1: AI Polish */}
             <TabsContent value="polish">
+              <Card className="p-4 space-y-3 mb-4">
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-2">
+                    <Icon name="palette" size={18} className="text-tertiary" />
+                    <h2 className="font-semibold text-ink text-sm">Filter</h2>
+                  </div>
+                  <span className="text-[11.5px] text-ink-dim">
+                    {EDITOR_FILTERS.find((f) => f.id === (project.projectMetadata.visualLook || 'clean'))?.name}
+                  </span>
+                </div>
+                <div className="grid grid-cols-4 gap-1.5" role="radiogroup" aria-label="Colour filter">
+                  {EDITOR_FILTERS.map((f) => {
+                    const on = (project.projectMetadata.visualLook || 'clean') === f.id;
+                    return (
+                      <button
+                        key={f.id}
+                        type="button"
+                        role="radio"
+                        aria-checked={on}
+                        onClick={() => handleSetLook(f.id)}
+                        className={`group rounded-[10px] border p-1 text-left transition-colors ${on ? 'border-ink bg-surface-3' : 'border-line hover:border-line-strong'}`}
+                      >
+                        <img src={f.thumb} alt="" loading="lazy" className="aspect-[9/16] w-full rounded-[7px] object-cover" />
+                        <span className={`mt-1 block truncate text-center text-[11px] ${on ? 'text-ink font-medium' : 'text-ink-muted'}`}>{f.name}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+                <p className="text-[11.5px] text-ink-dim">Shows in the preview now and in the exported video.</p>
+              </Card>
               <Card className="p-4 space-y-3">
                 <div className="flex items-center gap-2">
                   <Icon name="auto_awesome" size={18} className="text-tertiary" />
@@ -2478,6 +2539,8 @@ export default function SmartEditor() {
                     isLocked={selectedTrackLocked}
                     onUpdateVideoClip={handleUpdateVideoClip}
                     onUpdateSFXClip={handleUpdateSFXClip}
+                    onSetSpeed={handleSetSpeed}
+                    onDuplicate={handleDuplicate}
                   />
                 ) : (
                   <p className="text-xs text-ink-muted py-6 text-center">
@@ -3084,6 +3147,8 @@ function SelectedPanel({
   isLocked = false,
   onUpdateVideoClip,
   onUpdateSFXClip,
+  onSetSpeed,
+  onDuplicate,
 }: {
   clip: TimelineClip;
   time: number;
@@ -3096,6 +3161,8 @@ function SelectedPanel({
   isLocked?: boolean;
   onUpdateVideoClip: (clipId: string, updates: Partial<VideoClip>) => void;
   onUpdateSFXClip?: (clipId: string, updates: Partial<SFXClip>) => void;
+  onSetSpeed?: (clipId: string, speed: number) => void;
+  onDuplicate?: (clipId: string) => void;
 }) {
   const isText = clip.type === 'text';
   const isVideo = clip.type === 'video';
@@ -3489,12 +3556,13 @@ function SelectedPanel({
                 {videoClip.speedMultiplier || 1.0}x
               </span>
             </div>
-            <div className="grid grid-cols-5 gap-1">
-              {[0.5, 0.75, 1.0, 1.25, 1.5].map((s) => (
+            <div className="grid grid-cols-6 gap-1">
+              {[0.5, 0.75, 1.0, 1.25, 1.5, 2].map((s) => (
                 <button
                   key={s}
                   type="button"
-                  onClick={() => onUpdateVideoClip(clip.id, { speedMultiplier: s })}
+                  disabled={isLocked}
+                  onClick={() => (onSetSpeed ? onSetSpeed(clip.id, s) : onUpdateVideoClip(clip.id, { speedMultiplier: s }))}
                   className={`py-1 rounded-btn text-xs font-mono border transition-all ${
                     (videoClip.speedMultiplier || 1.0) === s
                       ? 'border-primary bg-primary text-on-primary font-semibold'
@@ -3504,6 +3572,72 @@ function SelectedPanel({
                   {s}x
                 </button>
               ))}
+            </div>
+          </div>
+
+          <p className="-mt-1 text-[11px] text-ink-dim">
+            Same footage, faster or slower: the clip gets {((videoClip.speedMultiplier || 1) > 1 ? 'shorter' : 'longer')} on the timeline and later clips slide with it.
+          </p>
+
+          {/* Clip audio: volume and fades */}
+          <div className="pt-2 border-t border-line space-y-2.5">
+            <div className="flex items-center justify-between">
+              <span className="text-[11px] font-semibold text-ink-muted tracking-[0.01em] flex items-center gap-1">
+                <Icon name="volume_up" size={14} className="text-primary" /> Clip audio
+              </span>
+              <span className="text-xs font-mono font-bold text-primary">
+                {Math.round((videoClip.audioModifiers?.volume ?? 1) * 100)}%
+              </span>
+            </div>
+            <input
+              type="range"
+              min={0}
+              max={2}
+              step={0.05}
+              value={videoClip.audioModifiers?.volume ?? 1}
+              disabled={isLocked}
+              aria-label="Clip volume"
+              className="w-full accent-[var(--primary)]"
+              onChange={(e) => onUpdateVideoClip(clip.id, { audioModifiers: { ...videoClip.audioModifiers, volume: Number(e.target.value) } })}
+            />
+            <div className="grid grid-cols-2 gap-2">
+              {(['fadeInSec', 'fadeOutSec'] as const).map((key) => (
+                <label key={key} className="space-y-1">
+                  <span className="flex justify-between text-[11px] text-ink-muted">
+                    {key === 'fadeInSec' ? 'Fade in' : 'Fade out'}
+                    <span className="font-mono text-ink">{(videoClip.audioModifiers?.[key] ?? 0).toFixed(1)}s</span>
+                  </span>
+                  <input
+                    type="range"
+                    min={0}
+                    max={Math.min(2, Math.max(0.1, clip.duration / 2))}
+                    step={0.1}
+                    value={videoClip.audioModifiers?.[key] ?? 0}
+                    disabled={isLocked}
+                    aria-label={key === 'fadeInSec' ? 'Audio fade in' : 'Audio fade out'}
+                    className="w-full accent-[var(--primary)]"
+                    onChange={(e) => onUpdateVideoClip(clip.id, { audioModifiers: { ...videoClip.audioModifiers, [key]: Number(e.target.value) } })}
+                  />
+                </label>
+              ))}
+            </div>
+            <div className="flex gap-1.5">
+              <button
+                type="button"
+                disabled={isLocked}
+                className="flex-1 rounded-btn border border-line py-1 text-[11.5px] text-ink-muted hover:text-ink"
+                onClick={() => onUpdateVideoClip(clip.id, { audioModifiers: { ...videoClip.audioModifiers, volume: 0 } })}
+              >
+                Mute clip
+              </button>
+              <button
+                type="button"
+                disabled={isLocked}
+                className="flex-1 rounded-btn border border-line py-1 text-[11.5px] text-ink-muted hover:text-ink"
+                onClick={() => onUpdateVideoClip(clip.id, { audioModifiers: { ...videoClip.audioModifiers, volume: 1, fadeInSec: 0, fadeOutSec: 0 } })}
+              >
+                Reset audio
+              </button>
             </div>
           </div>
 
@@ -3809,6 +3943,11 @@ function SelectedPanel({
           >
             Split (S)
           </Button>
+          {onDuplicate && (
+            <Button size="sm" variant="secondary" icon="content_copy" onClick={() => onDuplicate(clip.id)} disabled={isLocked}>
+              Duplicate
+            </Button>
+          )}
           <Button
             size="sm"
             variant="secondary"
@@ -3828,6 +3967,7 @@ function ShortcutsModal({ onClose }: { onClose: () => void }) {
   const shortcuts = [
     { key: 'Space', label: 'Play / Pause' },
     { key: 'S / B', label: 'Split clip at playhead' },
+    { key: '⌘/Ctrl + D', label: 'Duplicate selected clip' },
     { key: 'Delete / ⌫', label: 'Ripple delete selected clip(s)' },
     { key: 'Shift + Click', label: 'Toggle / Multi-select clips' },
     { key: 'Marquee Drag', label: 'Box-select clips on timeline' },
