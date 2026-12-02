@@ -20,6 +20,8 @@ import {
   synthesizeWords,
   totalDuration,
   trimClipEdge,
+  setClipSpeed,
+  duplicateClip,
   type TextClip,
   type TimelineProject,
   type VideoClip,
@@ -428,5 +430,43 @@ describe('trimming video clips back out', () => {
     expect(c.startOnTimeline).toBe(0.5);
     expect(c.sourceStartOffset).toBe(0);
     expect(c.duration).toBe(4.5);
+  });
+});
+
+
+describe('editor speed and duplicate', () => {
+  const caption = (id: string, start: number, duration: number): TextClip => ({
+    id, name: id, type: 'text', startOnTimeline: start, duration, sourceStartOffset: 0, content: id,
+    style: { words: [{ word: id, start: 0, end: duration }] },
+  } as unknown as TextClip);
+
+  it('2x speed halves the clip, slides what follows and keeps captions on their beat', () => {
+    const p = project(
+      [videoClip({ id: 'a', startOnTimeline: 0, duration: 4 }), videoClip({ id: 'b', startOnTimeline: 4, duration: 2 })],
+      [caption('in', 2, 1), caption('after', 5, 1)],
+    );
+    const next = setClipSpeed(p, 'a', 2)!;
+    const v = next.tracks.find((t) => t.type === 'video')!.clips;
+    expect(v.find((c) => c.id === 'a')).toMatchObject({ duration: 2, speedMultiplier: 2 });
+    expect(v.find((c) => c.id === 'b')!.startOnTimeline).toBe(2);
+    const t = next.tracks.find((tr) => tr.type === 'text')!.clips;
+    expect(t.find((c) => c.id === 'in')).toMatchObject({ startOnTimeline: 1, duration: 0.5 });
+    expect(t.find((c) => c.id === 'after')!.startOnTimeline).toBe(3);
+    expect(totalDuration(next)).toBe(4);
+  });
+
+  it('half speed doubles the clip', () => {
+    const p = project([videoClip({ id: 'a', startOnTimeline: 0, duration: 3 })]);
+    expect(setClipSpeed(p, 'a', 0.5)!.tracks.find((t) => t.type === 'video')!.clips[0].duration).toBe(6);
+    expect(setClipSpeed(p, 'a', 1)).toBeNull();
+  });
+
+  it('duplicates a clip right after itself and slides the rest', () => {
+    const p = project([videoClip({ id: 'a', startOnTimeline: 0, duration: 2 }), videoClip({ id: 'b', startOnTimeline: 2, duration: 3 })]);
+    const r = duplicateClip(p, 'a')!;
+    const v = r.project.tracks.find((t) => t.type === 'video')!.clips;
+    expect(v.map((c) => c.startOnTimeline)).toEqual([0, 2, 4]);
+    expect(v[1].id).toBe(r.newId);
+    expect(totalDuration(r.project)).toBe(7);
   });
 });

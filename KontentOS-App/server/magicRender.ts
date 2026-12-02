@@ -1,3 +1,4 @@
+import { FFMPEG_LOOK_FILTERS } from '../src/lib/visualLooks.js';
 import crypto from 'crypto';
 import fs from 'fs';
 import os from 'os';
@@ -34,7 +35,7 @@ const ANIMATIONS = new Set<CaptionAnimation>([
 ]);
 const EASINGS = new Set(['linear', 'easeIn', 'easeOut', 'easeInOut']);
 const TRANSITIONS = new Set(['none', 'flash', 'fade', 'fadeblack', 'whip', 'glitch', 'zoom']);
-const LOOKS = new Set<VisualLook>(['original', 'viral', 'clean', 'cinematic', 'bold', 'warm']);
+const LOOKS = new Set<VisualLook>(Object.keys(FFMPEG_LOOK_FILTERS) as VisualLook[]);
 const TIME_EPSILON = 0.003;
 
 type JsonObject = Record<string, unknown>;

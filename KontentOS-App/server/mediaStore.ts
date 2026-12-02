@@ -15,6 +15,7 @@
  * The stored url shape never changes: a row keeps pointing at `/uploads/vid_x.mp4` whichever
  * provider holds the bytes, so `/uploads` is a read through this module rather than a static folder.
  */
+import os from 'os';
 import fs from 'fs';
 import path from 'path';
 import { Readable } from 'node:stream';
@@ -279,24 +280,31 @@ export async function hasClipBytes(fileUrl: string | undefined): Promise<boolean
  * no path, so a bucket clip is pulled into the uploads folder first. Returns null when the bytes are
  * nowhere, which is the answer the routes already treat as "this clip is offline".
  */
+let lastStagingError = '';
+/** Why the most recent ensureLocalCopy came back empty, for diagnostics. */
+export function stagingError(): string {
+  return lastStagingError;
+}
+
 export async function ensureLocalCopy(fileUrl: string | undefined): Promise<string | null> {
+  lastStagingError = '';
   const local = localClipPath(fileUrl);
-  if (!local) return null;
+  if (!local) { lastStagingError = 'not a stored clip url'; return null; }
   const onDisk = await fs.promises
     .stat(local)
     .then((s) => s.size > 0, () => false);
   if (onDisk) return local;
-  if (provider() !== 'bucket') return null;
+  if (provider() !== 'bucket') { lastStagingError = 'no local file and no media bucket'; return null; }
 
   const key = objectKey(fileUrl);
   const store = await bucket();
-  if (!key || !store) return null;
+  if (!key || !store) { lastStagingError = 'media bucket not configured'; return null; }
   try {
     const got = await store.s3.send(
       new store.sdk.GetObjectCommand({ Bucket: store.cfg.bucket, Key: key })
     );
     const body = got.Body;
-    if (!body) return null;
+    if (!body) { lastStagingError = 'bucket returned no body'; return null; }
     await fs.promises.mkdir(path.dirname(local), { recursive: true });
     const stream = toNodeStream(body);
     await new Promise<void>((resolve, reject) => {
@@ -306,9 +314,38 @@ export async function ensureLocalCopy(fileUrl: string | undefined): Promise<stri
       out.on('finish', resolve);
       stream.pipe(out);
     });
-    return (await fs.promises.stat(local)).size > 0 ? local : null;
-  } catch {
-    await fs.promises.rm(local, { force: true });
+    if ((await fs.promises.stat(local)).size > 0) return local;
+    lastStagingError = 'downloaded file is empty';
+    return null;
+  } catch (err: any) {
+    lastStagingError = `download failed: ${String(err?.code || '')} ${String(err?.message || err).slice(0, 140)}`.trim();
+    await fs.promises.rm(local, { force: true }).catch(() => undefined);
+    // The uploads folder could not take it: fall back to a private temp copy, read the way playback reads.
+    return tempCopyFromBucket(fileUrl as string);
+  }
+}
+
+/**
+ * A private temporary copy of a stored clip, streamed the same way playback reads it, for jobs that
+ * need a file when the uploads folder cannot hold one. The caller deletes it.
+ */
+export async function tempCopyFromBucket(fileUrl: string): Promise<string | null> {
+  const read = await readBucketClip(fileUrl).catch(() => null);
+  if (!read) return null;
+  const dir = await fs.promises.mkdtemp(path.join(os.tmpdir(), 'kontentos-src-'));
+  const out = path.join(dir, clipFileName(fileUrl) || 'clip.mp4');
+  try {
+    await new Promise<void>((resolve, reject) => {
+      const w = fs.createWriteStream(out);
+      read.body.on('error', reject);
+      w.on('error', reject);
+      w.on('finish', resolve);
+      read.body.pipe(w);
+    });
+    return (await fs.promises.stat(out)).size > 0 ? out : null;
+  } catch (err: any) {
+    lastStagingError = `${lastStagingError}; temp copy failed: ${String(err?.message || err).slice(0, 120)}`;
+    await fs.promises.rm(dir, { recursive: true, force: true }).catch(() => undefined);
     return null;
   }
 }

@@ -143,7 +143,9 @@ export interface TimelineTrack {
 export type TargetAspectRatio = '9:16' | '16:9' | '1:1' | '4:5';
 
 /** Preset-wide look applied by both the preview and the FFmpeg exporter. */
-export type VisualLook = 'original' | 'viral' | 'clean' | 'cinematic' | 'bold' | 'warm';
+export type VisualLook =
+  | 'original' | 'viral' | 'clean' | 'cinematic' | 'bold' | 'warm'
+  | 'crisp' | 'golden' | 'cool' | 'tealorange' | 'moody' | 'film' | 'vintage' | 'faded' | 'pastel' | 'neon' | 'sepia' | 'bw' | 'noir';
 
 export interface ProjectMetadata {
   id: string;
@@ -2182,3 +2184,67 @@ export function insertVideoClip(
 }
 
 
+
+/**
+ * Change a video clip's speed the way an editor does: the same footage plays faster or slower, so
+ * the clip gets shorter or longer on the timeline. Everything after it slides to stay attached, and
+ * captions and sound effects inside the clip stretch with it.
+ */
+export function setClipSpeed(project: TimelineProject, clipId: string, speed: number): TimelineProject | null {
+  const loc = locateClip(project, clipId);
+  if (!loc || loc.track.isLocked || loc.clip.type !== 'video') return null;
+  const clip = loc.clip as VideoClip;
+  const newSpeed = Math.min(4, Math.max(0.25, Math.round(speed * 100) / 100));
+  const oldSpeed = clip.speedMultiplier || 1;
+  if (Math.abs(newSpeed - oldSpeed) < 0.001) return null;
+  const start = clip.startOnTimeline;
+  const oldEnd = start + clip.duration;
+  const ratio = oldSpeed / newSpeed;
+  const newDuration = round2(Math.max(0.1, clip.duration * ratio));
+  const delta = round2(newDuration - clip.duration);
+  const next = cloneProject(project);
+  for (const track of next.tracks) {
+    for (const c of track.clips) {
+      if (c.id === clipId) {
+        const v = c as VideoClip;
+        v.speedMultiplier = newSpeed;
+        v.duration = newDuration;
+        v.keyframes = (v.keyframes || []).map((k) => ({ ...k, timeOffset: round2(k.timeOffset * ratio) }));
+        continue;
+      }
+      const sameTrack = track.id === loc.track.id;
+      if (c.startOnTimeline >= oldEnd - 1e-6) {
+        // After the clip: slide (the primary track always; other tracks follow the video).
+        if (sameTrack || loc.track.id !== 'track-broll') c.startOnTimeline = round2(Math.max(0, c.startOnTimeline + delta));
+      } else if (!sameTrack && loc.track.id !== 'track-broll' && c.startOnTimeline >= start - 1e-6 && c.startOnTimeline + c.duration <= oldEnd + 1e-6) {
+        // Inside the clip: captions and SFX keep their beat in the faster or slower footage.
+        c.startOnTimeline = round2(start + (c.startOnTimeline - start) * ratio);
+        c.duration = round2(Math.max(0.05, c.duration * ratio));
+        if (c.type === 'text') {
+          const t = c as TextClip;
+          if (t.style?.words) t.style = { ...t.style, words: t.style.words.map((w) => ({ ...w, start: round2(w.start * ratio), end: round2(w.end * ratio) })) };
+        }
+      }
+    }
+  }
+  recomputeDuration(next);
+  return next;
+}
+
+/** Copy a clip and place the copy right after it; later clips on the same track slide over. */
+export function duplicateClip(project: TimelineProject, clipId: string): { project: TimelineProject; newId: string } | null {
+  const loc = locateClip(project, clipId);
+  if (!loc || loc.track.isLocked) return null;
+  const next = cloneProject(project);
+  const track = next.tracks.find((t) => t.id === loc.track.id)!;
+  const original = track.clips[loc.index];
+  const end = round2(original.startOnTimeline + original.duration);
+  const newId = `${original.id.replace(/_copy_\w+$/, '')}_copy_${Math.random().toString(36).slice(2, 7)}`;
+  const copy = { ...JSON.parse(JSON.stringify(original)), id: newId, startOnTimeline: end } as TimelineClip;
+  if ('name' in copy && typeof copy.name === 'string' && !/copy$/i.test(copy.name)) copy.name = `${copy.name} copy`;
+  for (const c of track.clips) if (c.startOnTimeline >= end - 1e-6) c.startOnTimeline = round2(c.startOnTimeline + original.duration);
+  track.clips.splice(loc.index + 1, 0, copy);
+  track.clips.sort((a, b) => a.startOnTimeline - b.startOnTimeline);
+  recomputeDuration(next);
+  return { project: next, newId };
+}

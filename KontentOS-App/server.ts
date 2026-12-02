@@ -633,6 +633,7 @@ async function createApp() {
       let usedSource = 'auto_speech_cadence';
       let isFallback = false;
       let speech: ExtractedSpeech | null = null;
+      let tempSource: string | null = null;
       // Why each speech attempt did not produce a transcript, returned with the fallback so a failure
       // can be diagnosed from the browser instead of guessed at.
       const attempts: string[] = [];
@@ -657,7 +658,18 @@ async function createApp() {
 
           // Only the voice goes to the speech model: a phone video is usually far bigger than the
           // request can carry, and the audio track alone is a fraction of a megabyte.
-          const sourceFile = candidates.find((cand) => fs.existsSync(cand) && fs.statSync(cand).size > 0);
+          let sourceFile = candidates.find((cand) => fs.existsSync(cand) && fs.statSync(cand).size > 0);
+          if (!sourceFile && video.file_url) {
+            // No copy in the uploads folder: stream the stored clip into a private temp file instead.
+            const why = mediaStore.stagingError();
+            const temp = await mediaStore.tempCopyFromBucket(video.file_url).catch(() => null);
+            if (temp) {
+              sourceFile = temp;
+              tempSource = temp;
+            } else {
+              attempts.push(`media: ${why || 'clip file not found'}${mediaStore.stagingError() && mediaStore.stagingError() !== why ? ` / ${mediaStore.stagingError()}` : ''}`);
+            }
+          }
           if (sourceFile) {
             speech = await extractSpeech(sourceFile).catch((err) => {
               console.warn('[KontentOS AI CC] Could not extract the audio track:', err?.message);
@@ -873,6 +885,8 @@ Output valid JSON:
           console.warn('[KontentOS AI CC] Gemini STT error, falling back to auto-cadence:', geminiErr?.message);
         }
       }
+
+      if (tempSource) await fs.promises.rm(path.dirname(tempSource), { recursive: true, force: true }).catch(() => undefined);
 
       // Seamless fallback: If no API key or Gemini failed/timed out, automatically generate smart synchronized subtitles
       if (!srt || !segments.length) {
