@@ -1,70 +1,47 @@
-# KontentOS — Editorial Studio (Redesign)
+# KontentOS app
 
-A ground-up rebuild of the KontentOS web app in the **Paper Editorial / "Editorial Studio"**
-design language, based on the redesign mockups in the parent folder.
+This folder is the app that ships. For what KontentOS does, how to deploy it and the environment
+variables, see the [main README](../README.md).
 
-## Stack
+## Develop
 
-- **React 19 + TypeScript**
-- **Vite 6** (dev server, port **4111**)
-- **Tailwind CSS v4** (`@tailwindcss/vite`, CSS-first `@theme` tokens)
-- **Fonts**: Newsreader (editorial display) + Hanken Grotesk (studio UI)
-- **Icons**: Material Symbols Outlined (Google Fonts webfont)
-
-## Design decisions implemented
-
-1. **Smart Editor** is kept as its own separate screen (not merged into Raw → Reel).
-2. A new **Home / Creator Command Center** screen is the default landing view.
-3. The app **adopts the new design system** (Paper Editorial palette + typography).
-4. **Light theme is the default**; a muted "Evergreen" dark theme is retained via the toggle.
-5. The net-new screens (**Home, Content Library, Analytics**) plus Calendar, Brand Kit and
-   Settings are all designed in the same language.
-
-## Getting started
+You need Node.js 22 and FFmpeg (with libass) on your PATH.
 
 ```bash
 npm install
-npm run dev      # http://localhost:4111
-npm run build    # type-check + production build to dist/
-npm run preview  # preview the production build
 ```
 
-## Password reset email
-
-Password recovery uses Brevo's HTTPS email API when `BREVO_API_KEY` is set, or SMTP otherwise. Set these server environment variables:
-
-- `BREVO_API_KEY` — Brevo transactional email API key. HTTPS works on Render's free plan, which blocks outbound SMTP ports.
-- `MAIL_FROM` — verified sender address for reset emails, such as `KontentOS <you@gmail.com>`.
-- `APP_BASE_URL` — public HTTPS app origin in production, such as `https://kontentos.onrender.com`.
-- `SMTP_URL` — optional SMTP fallback for local or paid deployments. TLS is required.
-
-Without `MAIL_FROM`, `APP_BASE_URL`, and either `BREVO_API_KEY` or `SMTP_URL`, the forgot-password endpoint returns a clear configuration error instead of claiming an email was sent. Reset links expire after 30 minutes, work once, and revoke every existing session when used.
-
-## Structure
-
-```
-app/
-  index.html            # fonts + Material Symbols + root
-  vite.config.ts        # react + tailwind plugins, port 4111
-  src/
-    main.tsx            # React entry
-    App.tsx             # shell + client-side navigation
-    index.css           # Tailwind import + design tokens (light + dark)
-    lib/
-      icons.tsx         # <Icon> Material Symbols wrapper
-      theme.ts          # theme hook (light default, persisted)
-      nav.ts            # navigation model
-    data/
-      mock.ts           # representative data for all screens
-    components/
-      Sidebar.tsx
-      Topbar.tsx
-      ui.tsx            # Button, Card, Chip, Badge, SectionTitle, Modal, StatusPill
-    screens/
-      CommandCenter.tsx  Ideas.tsx  RawReel.tsx  SmartEditor.tsx
-      PublishSchedule.tsx ContentLibrary.tsx Calendar.tsx
-      Analytics.tsx  BrandKit.tsx  Settings.tsx
+```bash
+npm run dev
 ```
 
-> This is a UI redesign build. Screens run on representative mock data so the full
-> feature set is navigable and reviewable before wiring the production backend.
+The app and API run at http://localhost:4111.
+
+```bash
+npm run check
+```
+
+That runs the type checks, the tests and the production build, the same as CI.
+
+`GEMINI_API_KEY` turns on transcription and AI copy. Without `MONGODB_URI` and the `MEDIA_*`
+bucket keys, data is kept in `.data/` and `uploads/` on this machine.
+
+## Where things are
+
+| Path | What it holds |
+| --- | --- |
+| `server.ts` | Express entry: API routes, auth, media serving, transcription |
+| `server/reelComposer.ts` | The Magic Click reel: cuts, framing, eased camera, captions, stickers, filters, sound mix |
+| `server/reelCleanup.ts` | Retake, filler and stutter detection |
+| `server/reelStickers.ts` | Emoji stickers, number callouts and the closing call to action |
+| `server/reelTweaks.ts` | Prompt and AI-edit vocabulary, the phrase parser, and Gemini fallback |
+| `server/speechAudio.ts` | Voice extraction and speech-aligned captions for transcription |
+| `server/routes/press.ts` | Magic Click jobs: start, render, AI edits, prompt preview |
+| `server/mediaStore.ts` | Local disk or S3-compatible bucket storage for clips |
+| `src/screens/MagicCreate.tsx` | The Magic Click screen, result and Edit with AI |
+| `src/screens/PromptComposer.tsx` | "Direct the edit" prompt builder |
+| `src/screens/SmartEditor.tsx` | The multi-track video editor |
+| `src/lib/timeline.ts` | Timeline model and edits (split, trim, speed, duplicate…) |
+| `src/utils/ffmpegFilterCompiler.ts` | Turns an editor timeline into an FFmpeg export |
+| `src/lib/promptLibrary.ts`, `src/lib/promptBuilder.ts` | Pro prompts and builder chips |
+| `public/fonts/reel`, `public/stickers`, `public/filters` | Caption fonts, sticker art and filter previews |
